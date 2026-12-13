@@ -351,7 +351,7 @@ Remote Control picker can tell the deployment from a dev checkout of the repo. N
 #   venv             -> .venv/bin/python executable
 #   test             -> run every time (cheap)
 #   trust-install    -> hooks present in .claude/settings.json
-#   prime-consent (PAUSE) -> marker .buzai/setup-consent-done (consent has no CLI flag or local artifact)
+#   prime-consent (PAUSE) -> remoteDialogSeen in ~/.claude.json (marker .buzai/setup-consent-done overrides)
 #   service-install  -> unit file present AND serving this checkout (else refuse)
 #   service-start    -> systemctl --user is-active
 #   liveness         -> the success criterion: PID-scoped relay socket, never just "is-active"
@@ -504,24 +504,25 @@ any machine), then classify them for the trust gate: docs/SETUP.md §4 and
   fi
 
   step "7/9 Remote Control consent prime (manual pause #3)"
-  if consent_recorded; then
-    say "   ok — Remote Control consent already recorded"
-    touch .buzai/setup-consent-done
+  # Probed, not asked: consent_recorded reads the flag Claude Code sets once the owner
+  # answers the dialog, so a plain stop is enough and the re-run sees the result. The
+  # marker stays as a by-hand override, in case a Claude Code release moves that flag
+  # and the probe stops seeing a consent that was given.
+  if consent_recorded || [ -f .buzai/setup-consent-done ]; then
+    say "   ok — Remote Control consent recorded"
   else
-    confirm_or_pause setup-consent-done \
-"One-time interactive consent — a headless service cannot answer it, and without it the
-service runs but silently never registers (the #1 trap).
+    pause_exit "Remote Control needs a one-time consent that only you can give, in an interactive
+session. Without it the service starts but never shows up at claude.ai/code.
 
-It needs THIS shell, which the prompt below is holding, so:
+    cd $(checkout_display)
+    make prime-consent
 
-    1. answer N below
-    2. cd $(checkout_display)
-    3. make prime-consent      \"Enable Remote Control? (y/n)\" -> y   (the only prompt)
-       confirm the session appears at claude.ai/code (same account),
-       then exit it with Ctrl-D Ctrl-D
-    4. make setup              answer y at this step on that run
+Answer  y  to \"Enable Remote Control? (y/n)\" (the only prompt). Check that the session
+appears at claude.ai/code, signed into the same account, then leave it with Ctrl-D twice.
+Details: docs/SETUP.md §6.
 
-Details: docs/SETUP.md §6."
+(If setup still stops here after you have done this, record it by hand:
+ touch $(checkout_display)/.buzai/setup-consent-done)"
   fi
 
   step "8/9 Always-on service"

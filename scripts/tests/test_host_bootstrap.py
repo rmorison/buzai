@@ -137,13 +137,27 @@ class TestConsentStepProbesLikeEveryOtherStep(unittest.TestCase):
         self.assertIn("consent_recorded()", self.text)
         self.assertIn("remoteDialogSeen", self.text)
 
-    def test_step_seven_uses_it_to_skip(self):
-        self.assertIn("if consent_recorded; then", self.text)
-        self.assertIn("consent already recorded", self.text)
+    def step_seven(self) -> str:
+        start = self.text.index('step "7/9')
+        return self.text[start : self.text.index('step "8/9', start)]
 
-    def test_the_pause_says_to_answer_N_first(self):
-        # it cannot be satisfied from the prompt, so it must not ask as though it can
-        self.assertIn("answer N below", self.text)
+    def test_step_seven_uses_it_to_skip(self):
+        self.assertIn("if consent_recorded ||", self.step_seven())
+        self.assertIn("consent recorded", self.step_seven())
+
+    def test_the_pause_asks_nothing(self):
+        # The probe sees the consent on the re-run, so the step is a plain stop. A y/N
+        # prompt here could only be answered N on the first pass, which read as
+        # "no, don't go ahead" to an owner who meant to go ahead (smoke-test finding).
+        step = self.step_seven()
+        self.assertNotIn("confirm_or_pause", step)
+        self.assertNotIn("answer N", step)
+        self.assertIn("pause_exit", step)
+
+    def test_a_by_hand_marker_still_overrides_a_probe_that_misses(self):
+        step = self.step_seven()
+        self.assertIn("[ -f .buzai/setup-consent-done ]", step)
+        self.assertIn("touch $(checkout_display)/.buzai/setup-consent-done", step)
 
     def test_the_pause_still_names_the_command_and_the_resume(self):
         self.assertIn("make prime-consent", self.text)
@@ -583,6 +597,6 @@ class TestPausesNameTheCheckout(unittest.TestCase):
         """The auth and consent pauses name commands of their own; each block must
         start with the cd, not leave it to a note after the block."""
         text = INSTALL_SH.read_text()
-        for first in ("    make auth\n", "    3. make prime-consent"):
+        for first in ("    make auth\n", "    make prime-consent\n"):
             at = text.index(first)
             self.assertIn("cd $(checkout_display)", text[at - 80 : at], first)
