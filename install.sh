@@ -518,7 +518,7 @@ session. Without it the service starts but never shows up at claude.ai/code.
     make prime-consent
 
 Answer  y  to \"Enable Remote Control? (y/n)\" (the only prompt). Check that the session
-appears at claude.ai/code, signed into the same account, then leave it with Ctrl-D twice.
+appears at claude.ai/code, signed into the same account, then stop it with Ctrl-C.
 Details: docs/SETUP.md §6.
 
 (If setup still stops here after you have done this, record it by hand:

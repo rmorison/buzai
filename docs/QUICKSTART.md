@@ -49,7 +49,7 @@ then re-run `make setup` (it resumes where you left off):
    `make trust-check` classifies them against the gate. ([SETUP.md §4](SETUP.md))
 3. **Remote Control consent** — `make prime-consent`: answer **y** (the only
    prompt), confirm the session shows at [claude.ai/code](https://claude.ai/code),
-   exit with **Ctrl-D Ctrl-D**. ([SETUP.md §6](SETUP.md))
+   stop it with **Ctrl-C**; it prints the next step (`make setup`). ([SETUP.md §6](SETUP.md))
 
 Setup finishes by starting the service and running the live check — it ends with
 **LIVE** (`make liveness`), which does not depend on anyone being attached.

@@ -328,7 +328,8 @@ unit needs **no** `EnvironmentFile` — leave those lines commented (their defau
 > make prime-consent      # `claude remote-control --name <NAME> --spawn=same-dir --permission-mode auto`
 > #   "Enable Remote Control? (y/n)"  -> y      <- the only prompt
 > #   then confirm "buzai-assistant" shows up at claude.ai/code (or mobile Code tab),
-> #   and exit with Ctrl-D Ctrl-D  (claude exits on EOF/Ctrl-C, not SIGTERM)
+> #   and stop it with Ctrl-C (claude exits on Ctrl-C/EOF, not SIGTERM); it then
+> #   prints the next step, make setup
 > ```
 >
 > The consent is recorded once per account; folder trust (step 3) is recorded per
