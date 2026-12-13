@@ -1,7 +1,7 @@
 ---
 title: "feat: Makefile bootstrap/setup front door"
 type: feat
-status: active
+status: completed
 date: 2026-06-29
 ---
 
