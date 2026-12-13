@@ -369,8 +369,8 @@ checkout_display() {
 }
 
 pause_exit() {
-  printf '\n%s\n\nRun these from the checkout:  cd %s\n' "$*" "$(checkout_display)"
-  printf 're-run  make setup  there when done — it resumes where you left off.\n'
+  printf '\n%s\n\nWhen done, resume setup — it picks up where it left off:\n\n    cd %s\n    make setup\n' \
+    "$*" "$(checkout_display)"
   exit 0
 }
 
@@ -425,7 +425,7 @@ confirm_or_pause() {
     read -r -p "Done (or not needed)? [y/N] " a
     case "$a" in y|Y) touch "$marker"; return 0 ;; esac
   fi
-  pause_exit "(when finished:  touch $marker  — or answer y here on the next run)"
+  pause_exit "(when finished:  touch $(checkout_display)/$marker  — or answer y here on the next run)"
 }
 
 setup_phase() {
@@ -462,6 +462,7 @@ setup_phase() {
   else
     pause_exit "Log in once, interactively:
 
+    cd $(checkout_display)
     make auth
 
 Pick \"1. Claude account with subscription\" (NOT the Console/API option), open the
@@ -473,7 +474,7 @@ printed OAuth URL in any browser, paste the code back. Details + first-run promp
   confirm_or_pause setup-connectors-done \
 "Enable the connectors you want at  https://claude.ai/settings/connectors  (browser,
 any machine), then classify them for the trust gate: docs/SETUP.md §4 and
-'make trust-check'. Skip freely — you can add connectors any time."
+'cd $(checkout_display) && make trust-check'. Skip freely — you can add connectors any time."
 
   step "4/9 Pinned Python venv"
   if [ -x .venv/bin/python ]; then
@@ -505,10 +506,11 @@ service runs but silently never registers (the #1 trap).
 It needs THIS shell, which the prompt below is holding, so:
 
     1. answer N below
-    2. make prime-consent      \"Enable Remote Control? (y/n)\" -> y   (the only prompt)
+    2. cd $(checkout_display)
+    3. make prime-consent      \"Enable Remote Control? (y/n)\" -> y   (the only prompt)
        confirm the session appears at claude.ai/code (same account),
        then exit it with Ctrl-D Ctrl-D
-    3. make setup              answer y at this step on that run
+    4. make setup              answer y at this step on that run
 
 Details: docs/SETUP.md §6."
   fi

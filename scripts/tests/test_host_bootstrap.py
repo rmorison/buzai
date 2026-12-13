@@ -571,10 +571,18 @@ class TestPausesNameTheCheckout(unittest.TestCase):
             checkout.mkdir()
             out = self.pause(home, str(checkout))
         self.assertIn("make auth", out)
-        self.assertIn("cd ~/buzai-assistant", out)
-        self.assertIn("make setup  there", out)
+        # the resume step is a command block: cd on its own line, then make setup
+        self.assertIn("    cd ~/buzai-assistant\n    make setup\n", out)
 
     def test_a_checkout_outside_home_is_named_in_full(self):
         with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as other:
             out = self.pause(home, other)
-        self.assertIn(f"cd {other}", out)
+        self.assertIn(f"    cd {other}\n    make setup\n", out)
+
+    def test_every_pause_puts_cd_before_its_first_make_command(self):
+        """The auth and consent pauses name commands of their own; each block must
+        start with the cd, not leave it to a note after the block."""
+        text = INSTALL_SH.read_text()
+        for first in ("    make auth\n", "    3. make prime-consent"):
+            at = text.index(first)
+            self.assertIn("cd $(checkout_display)", text[at - 80 : at], first)
