@@ -164,8 +164,18 @@ auth: ## Interactive Claude.ai subscription login — pick "1. Claude account wi
 # sees. That prompt is not harmless — the TUI reads it in raw mode, so a stray Ctrl-C
 # arrives as a literal byte instead of SIGINT and the priming step wedges, which is how a
 # real install lost it. The "Enable Remote Control?" consent has no flag and still stands.
+#
+# The banner, QR code and status lines push setup's instructions off screen, so the next
+# step is printed again on the way out. Ctrl-C (how the banner says to stop) reaches make
+# too, and make abandons the rest of a recipe on it, so the recipe shell catches INT with
+# a no-op handler. A handler, not `trap '' INT`: an ignored signal is inherited by claude,
+# which would then not stop on Ctrl-C, while a caught one is reset to default on exec.
 prime-consent: ## One-time Remote Control consent — answer "y" (the only prompt left)
-	claude remote-control --name $(NAME) --spawn=same-dir --permission-mode auto
+	@printf '\nAnswer  y  to "Enable Remote Control?". Check the session appears at claude.ai/code,\n'
+	@printf 'then stop it with Ctrl-C. The next step is printed when it exits.\n\n'
+	@trap 'true' INT; \
+	claude remote-control --name $(NAME) --spawn=same-dir --permission-mode auto; \
+	printf '\n== Consent done? Next, resume setup (service, then liveness): ==\n\n    make setup\n\n'
 
 # --- dev ----------------------------------------------------------------------
 

@@ -4,6 +4,11 @@
 This provisions a dedicated, unprivileged Linux user to host one buzai instance.
 It's OS-level (runs as root) and the same on any Debian/Ubuntu/RHEL-family host.
 
+The usual host is a machine you are already logged into and that stays on — a desktop
+at home, say. You install there and switch into the service account with
+`sudo -u buzai -i`. Putting buzai on a separate machine instead is optional; see
+[Installing on a remote host](#installing-on-a-remote-host).
+
 ## The one-liner
 
 From any sudo-capable account on the host:
@@ -21,34 +26,30 @@ It is also the **only time root is used**: everything after it, setup and normal
 operation alike, runs inside the unprivileged `buzai` account. It:
 
 1. **Creates the `buzai` account** (`useradd -m -s /bin/bash`; no sudo, no extra
-   groups, password left **locked** on purpose — access is by ssh key or `sudo -u`,
-   never a password).
+   groups, password left **locked** on purpose — you switch in with `sudo -u`, never a
+   password).
 2. **Enables linger** (`loginctl enable-linger`) — lets the account's `systemctl --user`
    services start at boot and keep running after logout; what makes "always-on" real.
-3. **Wires `XDG_RUNTIME_DIR` into the account's login init file** — so the `sudo -u buzai -i`
-   fallback path can reach the per-user systemd bus (*"Failed to connect to bus"*,
-   the classic trip-up; a real ssh login gets this from `pam_systemd` natively).
+3. **Wires `XDG_RUNTIME_DIR` into the account's login init file** — so `sudo -u buzai -i`,
+   the way you switch in, can reach the per-user systemd bus (*"Failed to connect to bus"*,
+   the classic trip-up; an ssh login sets it through `pam_systemd`, a sudo switch does not).
    The target is the **first existing** of `.bash_profile` / `.bash_login` /
    `.profile` — bash login shells read only the first one, and Debian skel ships
    `.profile` while RHEL-family skel ships `.bash_profile` — never `.bashrc`: the
    stock `.bashrc` returns early in non-interactive shells, so a line there
    silently never runs for scripted logins.
-4. **Copies your `authorized_keys` to the account** — so `ssh buzai@host` works
-   directly, which is the primary path for setup and every day-2 session. Key-only
-   (the password stays locked), and access-equivalent: anyone holding those keys
-   already has your sudo. The copy is a **point-in-time snapshot**: revoking a key
-   on your admin account later does *not* revoke its buzai access — remove it from
-   `/home/buzai/.ssh/authorized_keys` too. Opt out with the var after `sudo`:
-   `curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | sudo BUZAI_COPY_SSH_KEYS=0 bash`;
-   skipped automatically when the invoking account has no `authorized_keys`.
-5. **Sets a default git identity for the account** (`~/.gitconfig`, `name = buzai`,
+4. **Sets a default git identity for the account** (`~/.gitconfig`, `name = buzai`,
    `email = buzai@localhost`) — your hub store is a git repository and `make hub-init`
    refuses to commit without a committer identity, which a fresh account does not have.
    Skipped if one is already set, and safe to change any time: it is only a fallback,
    because every hub write stamps the assistant's own author on the commit.
-6. **Verifies both failure modes separately**: (a) the per-user systemd *manager* runs
+5. **Verifies both failure modes separately**: (a) the per-user systemd *manager* runs
    (linger problem if not), and (b) a fresh *login* is correctly wired (login-file
    problem if not). It fails loudly naming which one broke.
+
+It copies **no ssh keys** by default, so `ssh buzai@host` is refused until keys are
+added. That is only wanted on a remote host — see
+[Installing on a remote host](#installing-on-a-remote-host).
 
 ## Why a dedicated account
 
@@ -57,27 +58,71 @@ the assistant's workspace, hubs, secrets, and Claude credentials from your perso
 account — the trust gate's blast radius stops at this user — and gives a clean home for
 `~/.claude/.credentials.json`, `~/.config/buzai/secrets/`, and `~/buzai-assistant`.
 
-## Next: log in as `buzai` and run the user phase
+## Next: switch into `buzai` and run the user phase
 
-```bash
-# from your workstation — bootstrap copied your key to the account
-ssh buzai@<host>
-curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | bash
-```
-
-No key on the account (password-auth admin, opted out, or a restrictive
-`sshd_config` `AllowUsers`/`AllowGroups`)? Switch in from your sudo account
-instead — it always works:
+From your sudo-capable account on the host:
 
 ```bash
 sudo -u buzai -i
 curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | bash
 ```
 
-Either way the user phase fetches the repo into `~/buzai-assistant` and hands off to
+The user phase fetches the repo into `~/buzai-assistant` and hands off to
 `make setup` (see [`SETUP.md`](SETUP.md)). It refuses to run inside a
 sudo-capable account (the forgot-`sudo`-in-step-1 footgun) — override with
 `BUZAI_ALLOW_ADMIN_INSTALL=1` only if you truly mean to.
+
+## Installing on a remote host
+
+Optional. Most installs don't need this section.
+
+You might put buzai on a separate host — a small server elsewhere — for more durable
+access, or because the machine you usually use is a laptop that is often asleep or
+offline. You'll then want to ssh straight into the service account rather than ssh
+in as yourself and `sudo -u` across.
+
+**A caveat first.** Many websites block traffic from data-center address ranges. A
+copy hosted in a data center (a cloud VPS) can find that its web access fails on
+sites that work fine from a home connection. If the assistant's browsing matters to
+you, a machine at home is the safer choice.
+
+To copy your ssh keys into the account, set the opt-in after `sudo`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | sudo BUZAI_COPY_SSH_KEYS=1 bash
+```
+
+(From a clone: `make bootstrap BUZAI_COPY_SSH_KEYS=1`.) The bootstrap then copies
+your admin account's `authorized_keys` to the `buzai` account and lists each copied
+key by fingerprint and comment, so you can see who can now log in. Check that list:
+the copy takes every key that can log in as you, old ones included. It is key-only
+(the password stays locked) and access-equivalent — anyone holding those keys already
+has your sudo. The copy is a **point-in-time snapshot**: revoking a key on your admin
+account later does *not* revoke its buzai access — remove it from
+`/home/buzai/.ssh/authorized_keys` too. It is skipped when your account has no
+`authorized_keys`.
+
+With keys in place you can:
+
+- `ssh buzai@<host>` directly, for setup and every later session;
+- `scp` / `rsync` files in and out as `buzai`;
+- point an editor's remote-ssh mode (e.g. VS Code Remote-SSH) at `buzai@<host>`.
+
+An ssh login gets `XDG_RUNTIME_DIR` from `pam_systemd` natively, so `systemctl --user`
+works there without the login-file line — `sudo -u buzai -i` still works too. A
+restrictive `sshd_config` (`AllowUsers` / `AllowGroups`) will still refuse the
+account until you add it.
+
+To add keys by hand instead:
+
+```bash
+# append rather than install, so an existing authorized_keys is preserved — and
+# remember the copy is a snapshot: revoke keys on the buzai account separately
+sudo install -d -m 700 -o buzai -g buzai /home/buzai/.ssh
+sudo tee -a /home/buzai/.ssh/authorized_keys <~/.ssh/authorized_keys >/dev/null
+sudo chown buzai:buzai /home/buzai/.ssh/authorized_keys
+sudo chmod 600 /home/buzai/.ssh/authorized_keys
+```
 
 ## Heads-up: Claude.ai auth is per-account
 
@@ -90,7 +135,8 @@ elsewhere (see `SETUP.md`).
 
 ## Manual path (what the script does, by hand)
 
-If you'd rather run the steps yourself:
+If you'd rather run the steps yourself (ssh keys for a remote host are under
+[Installing on a remote host](#installing-on-a-remote-host)):
 
 ```bash
 sudo useradd -m -s /bin/bash buzai
@@ -103,14 +149,6 @@ sudo -u buzai tee -a /home/buzai/.profile >/dev/null <<'EOF'
 # wire the per-user systemd bus for `systemctl --user`
 export XDG_RUNTIME_DIR=/run/user/$(id -u)
 EOF
-
-# ssh access — copy your keys so `ssh buzai@host` works (key-only; password stays
-# locked). Append rather than install, so an existing authorized_keys is preserved —
-# and remember the copy is a snapshot: revoke keys on the buzai account separately.
-sudo install -d -m 700 -o buzai -g buzai /home/buzai/.ssh
-sudo tee -a /home/buzai/.ssh/authorized_keys <~/.ssh/authorized_keys >/dev/null
-sudo chown buzai:buzai /home/buzai/.ssh/authorized_keys
-sudo chmod 600 /home/buzai/.ssh/authorized_keys
 
 # git identity — the hub store is a git repo and `make hub-init` will not commit
 # without one. Only a fallback: hub writes carry the assistant's own author.

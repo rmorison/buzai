@@ -27,7 +27,9 @@ LIVE).
 
 ## Prerequisites
 
-- A Linux server you control, reachable from the internet.
+- A Linux machine you control that stays on and online — usually one you are already
+  logged into, such as a desktop at home. A separate server works too; see
+  [Installing on a remote host](HOST-BOOTSTRAP.md#installing-on-a-remote-host).
 - A **Claude.ai subscription** — managed connectors require subscription auth, not
   API-key auth. (Installing Claude Code and logging in are steps 2–3 below.)
 - A browser on any machine (e.g. your workstation) for the one-time login — the
@@ -38,26 +40,20 @@ LIVE).
 
 **Every step below runs as the dedicated `buzai` user.** That isolation *is* the trust
 gate's blast radius — running setup as yourself defeats the point (the installer's user
-phase refuses to run inside a sudo-capable account for exactly this reason). If you
-provisioned the account via [`HOST-BOOTSTRAP.md`](HOST-BOOTSTRAP.md), it copied your
-`authorized_keys` over, so the normal way in — now and for every day-2 session — is a
-plain ssh login from your workstation:
-
-```bash
-ssh buzai@<host>
-```
-
-No key on the account (password-auth admin, `BUZAI_COPY_SSH_KEYS=0`, or a restrictive
-`sshd_config`)? Switch in from your sudo account on the server instead:
+phase refuses to run inside a sudo-capable account for exactly this reason). The way
+in — now and for every day-2 session — is to switch in from your sudo account on the
+host:
 
 ```bash
 sudo -u buzai -i
 ```
 
-Any path that lands you in a `buzai` **login session** (with `systemctl --user`
-working) is fine — ssh gets that wiring natively from `pam_systemd`; the `sudo -u`
-fallback relies on the `XDG_RUNTIME_DIR` line bootstrap wrote into the account's
-login init file (the first existing of `.bash_profile`/`.bash_login`/`.profile`).
+That works because bootstrap wrote an `XDG_RUNTIME_DIR` line into the account's login
+init file (the first existing of `.bash_profile`/`.bash_login`/`.profile`), so
+`systemctl --user` can reach the account's systemd bus. Any path that lands you in a
+`buzai` **login session** with `systemctl --user` working is fine. On a remote host you
+can opt in to `ssh buzai@<host>` instead — bootstrap copies no ssh keys by default, so
+that is refused until you do; see [Installing on a remote host](HOST-BOOTSTRAP.md#installing-on-a-remote-host).
 Everything from step 1 on happens in that session.
 
 ## 1. Clone
@@ -133,6 +129,7 @@ make auth          # drops you into `claude` for the one-time interactive login
 4. The browser shows an **authorization code**; paste it at **"Paste code here if
    prompted >"**. You'll see **"Login successful. Press Enter to continue."**
 5. Confirm anytime with `/status` (shows the active auth method).
+6. Leave Claude Code with `/exit` (or Ctrl-D twice), then resume with `make setup`.
 
 > **The pre-login warning is normal.** Before you log in, Claude Code (and the daemon
 > view) shows a `Remote Control ⚠` block — "Mode: ephemeral", "Not signed in to
@@ -141,7 +138,8 @@ make auth          # drops you into `claude` for the one-time interactive login
 > login completes; it's not a misconfiguration.
 
 **First time into the workspace.** The first `claude` run inside `~/buzai-assistant` hits a few
-one-time prompts (exact wording is Claude-Code-version-specific and changes over time):
+one-time prompts, some of them before the login steps above (exact wording and order are
+Claude-Code-version-specific and change over time):
 
 - **"Is this a project you created or one you trust?"** — answer **Yes, I trust this
   folder**, but *only because it's your own clone*. This is Claude Code's
@@ -330,7 +328,8 @@ unit needs **no** `EnvironmentFile` — leave those lines commented (their defau
 > make prime-consent      # `claude remote-control --name <NAME> --spawn=same-dir --permission-mode auto`
 > #   "Enable Remote Control? (y/n)"  -> y      <- the only prompt
 > #   then confirm "buzai-assistant" shows up at claude.ai/code (or mobile Code tab),
-> #   and exit with Ctrl-D Ctrl-D  (claude exits on EOF/Ctrl-C, not SIGTERM)
+> #   and stop it with Ctrl-C (claude exits on Ctrl-C/EOF, not SIGTERM); it then
+> #   prints the next step, make setup
 > ```
 >
 > The consent is recorded once per account; folder trust (step 3) is recorded per

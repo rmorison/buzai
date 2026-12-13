@@ -1,7 +1,7 @@
 # buzai — a safe, always-on personal AI assistant
 
 buzai is a self-hosted, always-on "chief of staff" built on Claude Code. It connects to
-your email, calendar, files, and tasks, runs on your own Linux server, and you drive it
+your email, calendar, files, and tasks, runs on your own Linux machine, and you drive it
 from the Claude desktop and mobile apps. What makes it different is that **every action it
 takes passes through a trust gate** designed around the way AI assistants actually get
 attacked — so a poisoned email or calendar invite can't quietly turn your assistant into
@@ -16,7 +16,9 @@ a data-exfiltration tool.
 You'll want to be comfortable with a terminal and basic Linux server administration. To
 stand up an instance you need:
 
-- **A Linux server you control**, reachable from the internet (a small VPS is fine).
+- **A Linux machine you control** that stays on and online — usually one you're already
+  logged into, such as a desktop at home. A separate server works too; see
+  [Installing on a remote host](docs/HOST-BOOTSTRAP.md#installing-on-a-remote-host).
 - **A Claude.ai subscription** (Pro / Max / Team / Enterprise) — the managed connectors
   and Remote Control require subscription auth, not an API key.
 - A browser on any machine for a one-time sign-in.
@@ -25,7 +27,8 @@ stand up an instance you need:
 ## Get started
 
 **→ [`docs/QUICKSTART.md`](docs/QUICKSTART.md)** — one page. Two `curl | bash`
-commands (host bootstrap, then setup as the service user); `make setup` automates
+commands (host bootstrap, then setup as the service user, switched into with
+`sudo -u buzai -i`); `make setup` automates
 everything else and pauses only at the three inherently manual steps (subscription
 sign-in, connector OAuth, the one-time Remote Control consent). Prefer to read every
 step first? [`docs/SETUP.md`](docs/SETUP.md) is the full reference, and the whole
