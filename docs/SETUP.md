@@ -129,6 +129,7 @@ make auth          # drops you into `claude` for the one-time interactive login
 4. The browser shows an **authorization code**; paste it at **"Paste code here if
    prompted >"**. You'll see **"Login successful. Press Enter to continue."**
 5. Confirm anytime with `/status` (shows the active auth method).
+6. Leave Claude Code with `/exit` (or Ctrl-D twice), then resume with `make setup`.
 
 > **The pre-login warning is normal.** Before you log in, Claude Code (and the daemon
 > view) shows a `Remote Control ⚠` block — "Mode: ephemeral", "Not signed in to
@@ -137,7 +138,8 @@ make auth          # drops you into `claude` for the one-time interactive login
 > login completes; it's not a misconfiguration.
 
 **First time into the workspace.** The first `claude` run inside `~/buzai-assistant` hits a few
-one-time prompts (exact wording is Claude-Code-version-specific and changes over time):
+one-time prompts, some of them before the login steps above (exact wording and order are
+Claude-Code-version-specific and change over time):
 
 - **"Is this a project you created or one you trust?"** — answer **Yes, I trust this
   folder**, but *only because it's your own clone*. This is Claude Code's

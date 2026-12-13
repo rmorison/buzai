@@ -465,9 +465,18 @@ setup_phase() {
     cd $(checkout_display)
     make auth
 
-Pick \"1. Claude account with subscription\" (NOT the Console/API option), open the
-printed OAuth URL in any browser, paste the code back. Details + first-run prompts
-(folder trust, fullscreen renderer): docs/SETUP.md §3."
+Claude Code asks a few one-time questions first (wording and order vary by version):
+
+  - \"Is this a project you created or one you trust?\"  ->  Yes, I trust this folder
+    (it is your own checkout)
+  - \"Try the new fullscreen renderer?\"  ->  Not now  (it can break copy/paste, and
+    the next steps are copy-heavy)
+  - \"Select login method\"  ->  1. Claude account with subscription
+    (NOT the Console/API option)
+
+Open the printed sign-in URL in any browser, authorize, and paste the code back.
+After \"Login successful\", leave Claude Code with  /exit  (or Ctrl-D twice).
+Details: docs/SETUP.md §3."
   fi
 
   step "3/9 Managed connectors (manual pause #2 — optional)"
