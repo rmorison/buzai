@@ -148,7 +148,7 @@ doctor: ## Aggregate health check: prereqs, venv, secrets + personal-state layou
 	@echo "== hub remote =="; $(PY) scripts/hub_remote.py --cached 2>&1 | sed 's/^/  /' || true
 	@echo "== liveness =="; if $(PY) scripts/liveness.py; then :; else echo "  not live (exit $$?) — a traceback above means the probe itself errored, not just idle"; fi
 
-smoke: ## SC0 preflight for the 8-point smoke test (see docs/SMOKE-TEST.md)
+smoke: ## SC0 preflight gate for the smoke test, SC1–SC9 (see docs/SMOKE-TEST.md)
 	$(PY) -m scripts.smoke_test
 
 env-url: ## Print the owner-equivalent reconnect deep-link (TTY only — refuses to be redirected)

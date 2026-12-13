@@ -64,7 +64,7 @@ automatically. ([SETUP.md §7](SETUP.md))
 
 ```bash
 # in the buzai account (ssh buzai@<host>), from ~/buzai-assistant
-make smoke      # preflight for the 8-point check
+make smoke      # preflight gate for the smoke test (SC1–SC9)
 ```
 
 Ask the assistant one small thing (e.g. *"list my calendars"*), then `make audit` —

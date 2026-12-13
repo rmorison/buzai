@@ -44,7 +44,7 @@ flow is plain `make` verbs you can run yourself.
   connectors.
 - **[`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)** — reconnecting, re-auth,
   restarts, and a self-diagnosis checklist when something looks off.
-- **[`docs/SMOKE-TEST.md`](docs/SMOKE-TEST.md)** — the 8-point check that an instance is
+- **[`docs/SMOKE-TEST.md`](docs/SMOKE-TEST.md)** — the preflight gate and nine checks that an instance is
   "stood up and working."
 - **[`CONCEPTS.md`](CONCEPTS.md)** — a short glossary of the terms used throughout.
 
