@@ -550,3 +550,31 @@ class TestTheDocsLeadWithTheLocalInstall(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPausesNameTheCheckout(unittest.TestCase):
+    """The one-liner leaves the owner's shell outside the checkout, so a pause that
+    prints a bare `make auth` fails with "No rule to make target" (found on a smoke-test
+    install). Every pause must say where to run it."""
+
+    def pause(self, home: str, pwd: str) -> str:
+        script = (
+            shell_function("checkout_display")
+            + shell_function("pause_exit")
+            + f'cd "{pwd}" && pause_exit "Log in once:  make auth"\n'
+        )
+        return run_lifted(script, {"PATH": "/usr/bin:/bin", "HOME": home})
+
+    def test_a_pause_names_the_checkout_under_home_with_a_tilde(self):
+        with tempfile.TemporaryDirectory() as home:
+            checkout = Path(home, "buzai-assistant")
+            checkout.mkdir()
+            out = self.pause(home, str(checkout))
+        self.assertIn("make auth", out)
+        self.assertIn("cd ~/buzai-assistant", out)
+        self.assertIn("make setup  there", out)
+
+    def test_a_checkout_outside_home_is_named_in_full(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as other:
+            out = self.pause(home, other)
+        self.assertIn(f"cd {other}", out)

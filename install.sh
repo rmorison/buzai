@@ -357,7 +357,22 @@ Remote Control picker can tell the deployment from a dev checkout of the repo. N
 #   liveness         -> the success criterion: PID-scoped relay socket, never just "is-active"
 
 step()   { printf '\n\033[36m== %s ==\033[0m\n' "$*"; }
-pause_exit() { printf '\n%s\n\nre-run  make setup  when done — it resumes where you left off.\n' "$*"; exit 0; }
+# Where the make verbs run, shown the way the owner would type it. The one-liner runs
+# setup in a child shell (curl | bash cannot cd its parent), so the owner's own shell is
+# still outside the checkout when a pause hands control back: name the directory every
+# time rather than print a bare `make auth` that fails with "No rule to make target".
+checkout_display() {
+  case "$PWD" in
+    "$HOME"/*) printf '~%s' "${PWD#"$HOME"}" ;;
+    *) printf '%s' "$PWD" ;;
+  esac
+}
+
+pause_exit() {
+  printf '\n%s\n\nRun these from the checkout:  cd %s\n' "$*" "$(checkout_display)"
+  printf 're-run  make setup  there when done — it resumes where you left off.\n'
+  exit 0
+}
 
 # Marker-confirmed step: no probeable local artifact exists, so completion is
 # recorded in a gitignored marker. At a TTY we ask; piped, we print and exit.
@@ -522,7 +537,8 @@ Moved from ~/buzai? docs/SETUP.md, \"Moving an existing install to ~/buzai-assis
     say ""
     say "Setup complete. First use: attach from claude.ai/code or the Claude mobile app's"
     say "Code tab, signed into the SAME account — the session appears by account discovery."
-    say "Then verify end to end:  make smoke  (and docs/SMOKE-TEST.md)."
+    say "Then verify end to end, from the checkout:  cd $(checkout_display) && make smoke"
+    say "(and docs/SMOKE-TEST.md)."
   else
     fail "service is up but NOT-LIVE (no relay socket). Most common cause: the consent
 prime (step 7) wasn't actually completed — re-run 'make prime-consent', confirm the
