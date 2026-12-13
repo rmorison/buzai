@@ -2,14 +2,16 @@
 #
 # buzai installer — one script, two phases, picked by who runs it.
 #
-#   ROOT phase (host bootstrap; run with sudo on a fresh host):
+#   ROOT phase (host bootstrap; run with sudo on the machine that will host buzai —
+#   usually the always-on machine you are already logged into):
 #       curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | sudo bash
 #     Creates the dedicated unprivileged user (default: buzai), enables linger,
-#     wires XDG_RUNTIME_DIR into its login init file, copies the invoking admin's
-#     authorized_keys so `ssh buzai@host` works directly (opt out:
-#     BUZAI_COPY_SSH_KEYS=0), gives the account a default git identity (the hub
-#     store needs one), and verifies the per-user systemd manager — the
-#     steps documented in docs/HOST-BOOTSTRAP.md. Idempotent: re-running
+#     wires XDG_RUNTIME_DIR into its login init file (so `sudo -u buzai -i` reaches
+#     the per-user systemd bus), gives the account a default git identity (the hub
+#     store needs one), and verifies the per-user systemd manager — the steps
+#     documented in docs/HOST-BOOTSTRAP.md. Copies no ssh keys unless asked:
+#     BUZAI_COPY_SSH_KEYS=1 copies the invoking admin's authorized_keys so
+#     `ssh buzai@host` works, for a remote install. Idempotent: re-running
 #     changes nothing that's already in place.
 #
 #   USER phase (run inside the service account, after `sudo -u buzai -i`):
@@ -26,7 +28,8 @@
 #   BUZAI_REPO=<url>               repo to fetch in the user phase      (default: https://github.com/rmorison/buzai)
 #   BUZAI_REF=<branch>             branch to fetch in the user phase    (default: main)
 #   BUZAI_WORKDIR=<dir>            workspace for the user phase         (default: $HOME/buzai-assistant)
-#   BUZAI_COPY_SSH_KEYS=0          root phase: don't copy the admin's authorized_keys
+#   BUZAI_COPY_SSH_KEYS=1          root phase: copy the admin's authorized_keys into the
+#                                  account, for ssh on a remote install   (default: 0)
 #   BUZAI_ALLOW_ADMIN_INSTALL=1    user phase: allow install into a sudo-capable account
 #
 # Update/upgrade of an existing install is out of scope for now: the user phase
@@ -74,10 +77,101 @@ refuse_admin_account() {
 buzai belongs in its own unprivileged account. You probably meant one of:
 
     curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | sudo bash    # bootstrap (note: sudo)
-    ssh ${BUZAI_USER}@<host>   # then install there: re-run the one-liner, or
-                               # git clone + make setup (or: sudo -u ${BUZAI_USER} -i)
+    sudo -u ${BUZAI_USER} -i   # then switch in and install there: re-run the one-liner,
+                               # or git clone + make setup
+                               # (remote host with keys copied: ssh ${BUZAI_USER}@<host>)
 
 Really install into '$(id -un)'? Re-run with BUZAI_ALLOW_ADMIN_INSTALL=1."
+  fi
+}
+
+# List each key in an authorized_keys file by fingerprint and comment, so the owner sees
+# exactly who can now log in. ssh-keygen skips comment and malformed lines on its own;
+# when it is missing or can parse nothing, say so rather than print an empty list.
+list_ssh_keys() {
+  local file="$1" listed=""
+  if command -v ssh-keygen >/dev/null 2>&1; then
+    listed="$(ssh-keygen -lf "$file" 2>/dev/null || true)"
+  fi
+  if [ -n "$listed" ]; then
+    printf '%s\n' "$listed" | sed 's/^/      /'
+  else
+    say "      (couldn't list fingerprints — ssh-keygen missing or no key it can parse; inspect $file)"
+  fi
+}
+
+# Root phase, step 1d. Opt-in (BUZAI_COPY_SSH_KEYS=1), for a remote install: copy the
+# invoking admin's authorized_keys so `ssh buzai@host` works (key-only; the password
+# stays locked, so this adds no access the admin's sudo didn't already grant). Off by
+# default because the usual install is on the machine the owner is sitting at, where
+# those keys are the ones allowed INTO it — not its own — and `sudo -u` is the way in.
+# Sets the caller's ssh_ready when the account ends up with keys.
+copy_admin_ssh_keys() {
+  local user="$1" home="$2" admin_home admin_keys key
+  if [ "${BUZAI_COPY_SSH_KEYS:-0}" != "1" ]; then
+    say "   ssh key copy: off (default; BUZAI_COPY_SSH_KEYS=1 enables it for a remote install)"
+  elif [ -z "${SUDO_USER:-}" ] || [ "$SUDO_USER" = "$user" ] || [ "$SUDO_USER" = "root" ]; then
+    say "   ssh key copy: no invoking admin to copy from (direct root shell?) — skipped"
+  else
+    admin_home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+    admin_keys="$admin_home/.ssh/authorized_keys"
+    if [ -s "$admin_keys" ]; then
+      refuse_symlink "$home/.ssh"
+      refuse_symlink "$home/.ssh/authorized_keys"
+      install -d -m 700 -o "$user" -g "$user" "$home/.ssh"
+      touch "$home/.ssh/authorized_keys"
+      # append only keys not already present, so re-runs stay idempotent
+      while IFS= read -r key || [ -n "$key" ]; do
+        case "$key" in ''|\#*) continue ;; esac
+        grep -qxF "$key" "$home/.ssh/authorized_keys" \
+          || printf '%s\n' "$key" >>"$home/.ssh/authorized_keys"
+      done <"$admin_keys"
+      chown "$user:$user" "$home/.ssh/authorized_keys"
+      chmod 600 "$home/.ssh/authorized_keys"
+      if [ -s "$home/.ssh/authorized_keys" ]; then
+        ssh_ready=1
+        say "   ssh key copy: copied '$SUDO_USER' authorized_keys — these keys can now log in as $user:"
+        list_ssh_keys "$admin_keys"
+        say "   (key-only, password stays locked. The copy is a point-in-time snapshot: revoking a key"
+        say "    on '$SUDO_USER' later does NOT revoke it here — remove it from $home/.ssh/authorized_keys too.)"
+      else
+        say "   ssh key copy: no usable keys found in $admin_keys — skipped"
+      fi
+    else
+      say "   ssh key copy: '$SUDO_USER' has no authorized_keys — skipped"
+    fi
+  fi
+}
+
+# The root phase's closing message. The next step is always `sudo -u`: it works on the
+# machine the owner is at, which is the usual install. ssh is offered on top only when
+# keys were copied, since without them `ssh buzai@host` is refused.
+print_next_steps() {
+  local user="$1" ssh_ready="$2"
+  say ""
+  say "Host bootstrap complete. Next, switch into the service account and run the user phase:"
+  say ""
+  say "    sudo -u $user -i"
+  if [ "$BUZAI_REF" = "main" ]; then
+    say "    curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | bash"
+    # This script cannot know which ref it was fetched from — curl hands it no URL — so a
+    # branch bootstrap that did not set BUZAI_REF lands here and the line above installs
+    # main onto an account bootstrapped from other code. One line, phrased as an option:
+    # the reader who needs it is testing a branch deliberately, and the adopter following
+    # QUICKSTART should not be asked whether they did something they did not do.
+    say "    (installing a branch? pass BUZAI_REF=<branch> to both phases)"
+  else
+    say "    curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | BUZAI_REF=${BUZAI_REF} bash"
+  fi
+  say ""
+  say "(or: git clone ${BUZAI_REPO}.git ~/buzai-assistant && cd ~/buzai-assistant && make setup)"
+  say ""
+  if [ -n "$ssh_ready" ]; then
+    say "Optional, for later sessions: from a machine whose key was listed above,"
+    say "    ssh $user@<this-host>"
+  else
+    say "Installing on a remote host and want to ssh straight in as $user? Re-run with"
+    say "BUZAI_COPY_SSH_KEYS=1 after sudo (see docs/HOST-BOOTSTRAP.md)."
   fi
 }
 
@@ -111,8 +205,9 @@ root_phase() {
     say "   linger enabled"
   fi
 
-  # 1c. persist XDG_RUNTIME_DIR — without it the sudo -u path can't reach the per-user
-  #     systemd bus ("Failed to connect to bus", the classic trip-up). Target the login
+  # 1c. persist XDG_RUNTIME_DIR — without it `sudo -u buzai -i`, the primary way in, can't
+  #     reach the per-user systemd bus ("Failed to connect to bus", the classic trip-up;
+  #     an ssh login gets it from pam_systemd, a sudo switch does not). Target the login
   #     init file, NOT ~/.bashrc: the stock skel .bashrc returns early for non-interactive
   #     shells, so a .bashrc line never runs for `su -l -c`/scripted logins. Bash login
   #     shells read only the FIRST existing of .bash_profile/.bash_login/.profile —
@@ -136,44 +231,9 @@ EOF
     say "   XDG_RUNTIME_DIR wired into ${login_file##*/}"
   fi
 
-  # 1d. ssh access — copy the invoking admin's authorized_keys so `ssh buzai@host`
-  #     works directly (key-only; the password stays locked, so this adds no access
-  #     the admin's sudo didn't already grant). Direct ssh is the primary day-2 path:
-  #     a real login session gets XDG_RUNTIME_DIR from pam_systemd natively.
-  local ssh_ready="" admin_home admin_keys
-  if [ "${BUZAI_COPY_SSH_KEYS:-1}" != "1" ]; then
-    say "   ssh key copy: skipped (BUZAI_COPY_SSH_KEYS=${BUZAI_COPY_SSH_KEYS}) — switch in with: sudo -u $user -i"
-  elif [ -z "${SUDO_USER:-}" ] || [ "$SUDO_USER" = "$user" ] || [ "$SUDO_USER" = "root" ]; then
-    say "   ssh key copy: no invoking admin to copy from (direct root shell?) — switch in with: sudo -u $user -i"
-  else
-    admin_home="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
-    admin_keys="$admin_home/.ssh/authorized_keys"
-    if [ -s "$admin_keys" ]; then
-      refuse_symlink "$home/.ssh"
-      refuse_symlink "$home/.ssh/authorized_keys"
-      install -d -m 700 -o "$user" -g "$user" "$home/.ssh"
-      touch "$home/.ssh/authorized_keys"
-      # append only keys not already present, so re-runs stay idempotent
-      while IFS= read -r key || [ -n "$key" ]; do
-        case "$key" in ''|\#*) continue ;; esac
-        grep -qxF "$key" "$home/.ssh/authorized_keys" \
-          || printf '%s\n' "$key" >>"$home/.ssh/authorized_keys"
-      done <"$admin_keys"
-      chown "$user:$user" "$home/.ssh/authorized_keys"
-      chmod 600 "$home/.ssh/authorized_keys"
-      if [ -s "$home/.ssh/authorized_keys" ]; then
-        ssh_ready=1
-        say "   ssh key copy: '$SUDO_USER' keys copied — you can now:  ssh $user@<this-host>"
-        say "   (key-only, password stays locked. The copy is a point-in-time snapshot: revoking a key"
-        say "    on '$SUDO_USER' later does NOT revoke it here — remove it from $home/.ssh/authorized_keys too."
-        say "    Didn't want the copy? BUZAI_COPY_SSH_KEYS=0 on a re-run, or edit that file.)"
-      else
-        say "   ssh key copy: no usable keys found in $admin_keys — switch in with: sudo -u $user -i"
-      fi
-    else
-      say "   ssh key copy: '$SUDO_USER' has no authorized_keys (password-auth ssh?) — switch in with: sudo -u $user -i"
-    fi
-  fi
+  # 1d. ssh access — opt-in, for a remote install (see copy_admin_ssh_keys)
+  local ssh_ready=""
+  copy_admin_ssh_keys "$user" "$home"
 
   # 1e. git identity — the hub store is a git repo, and `make hub-init` refuses to commit
   #     without a committer identity. A fresh account has none, so the documented setup
@@ -223,27 +283,7 @@ EOF
     fail "fresh login for '$user' can't reach the user bus — login-file wiring (step 1c, ${login_file##*/}) didn't take; see docs/HOST-BOOTSTRAP.md"
   fi
 
-  say ""
-  say "Host bootstrap complete. Next, log in as the service account and run the user phase:"
-  say ""
-  if [ -n "$ssh_ready" ]; then
-    say "    ssh $user@<this-host>     # from your workstation — your key was copied above"
-  else
-    say "    sudo -u $user -i          # no ssh key on the account — switch in from here"
-  fi
-    if [ "$BUZAI_REF" = "main" ]; then
-    say "    curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | bash"
-    # This script cannot know which ref it was fetched from — curl hands it no URL — so a
-    # branch bootstrap that did not set BUZAI_REF lands here and the line above installs
-    # main onto an account bootstrapped from other code. One line, phrased as an option:
-    # the reader who needs it is testing a branch deliberately, and the adopter following
-    # QUICKSTART should not be asked whether they did something they did not do.
-    say "    (installing a branch? pass BUZAI_REF=<branch> to both phases)"
-  else
-    say "    curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | BUZAI_REF=${BUZAI_REF} bash"
-  fi
-  say ""
-  say "(or: git clone ${BUZAI_REPO}.git ~/buzai-assistant && cd ~/buzai-assistant && make setup)"
+  print_next_steps "$user" "$ssh_ready"
 }
 
 # ------------------------------------------------------------------ user phase
