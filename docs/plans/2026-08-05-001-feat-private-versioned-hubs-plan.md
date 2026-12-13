@@ -1,7 +1,7 @@
 ---
 title: "feat: Private, versioned, reviewable hubs"
 type: feat
-status: active
+status: completed
 date: 2026-08-05
 origin: docs/brainstorms/2026-08-04-private-versioned-hubs-requirements.md
 deepened: 2026-08-05

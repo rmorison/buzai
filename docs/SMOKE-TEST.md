@@ -1,6 +1,6 @@
 # Smoke test — is your instance stood up and working?
 
-Your instance is "stood up and working" when all nine criteria pass. Run after
+Your instance is "stood up and working" when the SC0 gate and all nine criteria (SC1–SC9) pass. Run after
 `docs/SETUP.md`. SC0 is a preflight **gate** — don't start the service on an unsafe
 secrets/personal-state layout. Record results with `make smoke` (it runs the mechanizable checks and prints the
 checklist); the live items are attested by you. (The `make` verbs run under the pinned
@@ -51,5 +51,4 @@ SC9 verdicts came back too — `git clone` does not fetch the notes ref.
 Notes: a no-op round-trip can't be issued headlessly, so SC1's "recent last-good-turn"
 is the round-trip stand-in. The reconnect window (SC2) and the ~8h idle-token ceiling
 (SC8) are documented limits of the current system, not bugs — see `docs/SETUP.md` Scope.
-`make smoke` renders the SC0–SC8 checklist only; SC9 is listed by `make smoke` too; it is attested here alongside the other
-live items.
+`make smoke` runs SC0 and prints the full SC0–SC9 checklist; SC1–SC9 are live items you attest here.

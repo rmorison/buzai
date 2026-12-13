@@ -30,7 +30,7 @@ _GATED = [k for k in CRITERIA if k != "SC0"]
 def evaluate(results: dict) -> dict:
     """Map each criterion to pass | fail | pending | blocked.
 
-    results: {sc_id: True|False|None}. SC0 False blocks SC1-SC8 (unsafe to proceed).
+    results: {sc_id: True|False|None}. SC0 False blocks SC1-SC9 (unsafe to proceed).
     """
     out = {}
     sc0 = results.get("SC0")
@@ -55,7 +55,7 @@ def render(statuses: dict) -> str:
 
 
 def main(argv=None) -> int:
-    # The live checks (SC1-SC8 beyond preflight) require a running instance and the
+    # The live checks (SC1-SC9 beyond preflight) require a running instance and the
     # apps; this entrypoint runs the mechanizable preflight and prints the checklist.
     from scripts import secrets_preflight
 
@@ -65,7 +65,7 @@ def main(argv=None) -> int:
     if statuses["SC0"] != "pass":
         print("\nSC0 preflight failed — fix secrets/credentials before starting.", file=sys.stderr)
         return 1
-    print("\nSC0 passed. Complete SC1-SC8 against the running instance per docs/SMOKE-TEST.md.")
+    print("\nSC0 passed. Complete SC1-SC9 against the running instance per docs/SMOKE-TEST.md.")
     return 0
 
 

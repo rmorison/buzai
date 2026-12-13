@@ -210,7 +210,7 @@ if fields[0] == "ESTAB" and fields[4].rsplit(":", 1)[-1] == "443" and f"pid={pid
 ## Related
 
 - `deploy/README.md`, `deploy/claude-remote.service.template` — the run model.
-- `docs/SETUP.md`, `docs/SMOKE-TEST.md` — the clone→attached runbook and SC0–SC8 checks.
+- `docs/SETUP.md`, `docs/SMOKE-TEST.md` — the clone→attached runbook and SC0–SC9 checks.
 - `scripts/env_url.py`, `scripts/liveness.py`, `scripts/secrets_preflight.py` — the helpers.
 - `trust/README.md` — the trust gate; note PreToolUse hooks do **not** fire on
   subagent/Task calls (Claude Code issue #34692), an operational caveat for gate coverage.
