@@ -27,7 +27,9 @@ LIVE).
 
 ## Prerequisites
 
-- A Linux server you control, reachable from the internet.
+- A Linux machine you control that stays on and online — usually one you are already
+  logged into, such as a desktop at home. A separate server works too; see
+  [Installing on a remote host](HOST-BOOTSTRAP.md#installing-on-a-remote-host).
 - A **Claude.ai subscription** — managed connectors require subscription auth, not
   API-key auth. (Installing Claude Code and logging in are steps 2–3 below.)
 - A browser on any machine (e.g. your workstation) for the one-time login — the
@@ -38,26 +40,20 @@ LIVE).
 
 **Every step below runs as the dedicated `buzai` user.** That isolation *is* the trust
 gate's blast radius — running setup as yourself defeats the point (the installer's user
-phase refuses to run inside a sudo-capable account for exactly this reason). If you
-provisioned the account via [`HOST-BOOTSTRAP.md`](HOST-BOOTSTRAP.md), it copied your
-`authorized_keys` over, so the normal way in — now and for every day-2 session — is a
-plain ssh login from your workstation:
-
-```bash
-ssh buzai@<host>
-```
-
-No key on the account (password-auth admin, `BUZAI_COPY_SSH_KEYS=0`, or a restrictive
-`sshd_config`)? Switch in from your sudo account on the server instead:
+phase refuses to run inside a sudo-capable account for exactly this reason). The way
+in — now and for every day-2 session — is to switch in from your sudo account on the
+host:
 
 ```bash
 sudo -u buzai -i
 ```
 
-Any path that lands you in a `buzai` **login session** (with `systemctl --user`
-working) is fine — ssh gets that wiring natively from `pam_systemd`; the `sudo -u`
-fallback relies on the `XDG_RUNTIME_DIR` line bootstrap wrote into the account's
-login init file (the first existing of `.bash_profile`/`.bash_login`/`.profile`).
+That works because bootstrap wrote an `XDG_RUNTIME_DIR` line into the account's login
+init file (the first existing of `.bash_profile`/`.bash_login`/`.profile`), so
+`systemctl --user` can reach the account's systemd bus. Any path that lands you in a
+`buzai` **login session** with `systemctl --user` working is fine. On a remote host you
+can opt in to `ssh buzai@<host>` instead — bootstrap copies no ssh keys by default, so
+that is refused until you do; see [Installing on a remote host](HOST-BOOTSTRAP.md#installing-on-a-remote-host).
 Everything from step 1 on happens in that session.
 
 ## 1. Clone

@@ -3,39 +3,39 @@
 Zero to an attached, trust-gated, always-on assistant in about 30 minutes.
 Steps only — every pause links its reference section in [`SETUP.md`](SETUP.md).
 
-**You need:** a Linux server you control (internet-reachable), a Claude.ai
-subscription (Pro/Max/Team/Enterprise), and a browser on any machine.
+**You need:** a Linux machine you control that stays on and online — usually one you
+are already logged into, such as a desktop at home — a Claude.ai subscription
+(Pro/Max/Team/Enterprise), and a browser on any machine. (Separate server instead? See
+[Installing on a remote host](HOST-BOOTSTRAP.md#installing-on-a-remote-host).)
 
 **Two accounts are involved.** Your **admin account** (any sudo-capable user) is
 used once — step 1 runs four root actions: create the `buzai` user, enable
-linger, wire the login environment, copy your ssh keys over. The **`buzai` account** — unprivileged, no sudo,
+linger, wire the login environment, set a default git identity. The **`buzai` account** — unprivileged, no sudo,
 password locked — is where everything else runs, during setup and forever after.
-You reach it with plain `ssh buzai@<host>` from step 2 on.
+You reach it from your admin account with `sudo -u buzai -i` from step 2 on.
 
 ## 1. Bootstrap the host (as your admin account)
 
 ```bash
-# on the server, as your normal sudo-capable account — the ONLY root step
+# on the host, as your normal sudo-capable account — the ONLY root step
 curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | sudo bash
 ```
 
 Creates the dedicated `buzai` user, enables linger, wires the systemd user bus,
-copies your `authorized_keys` so you can ssh straight in (opt out — the var goes
-after `sudo`: `curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | sudo BUZAI_COPY_SSH_KEYS=0 bash`),
-and verifies it all. Idempotent — and if you forget
+and verifies it all. It copies no ssh keys unless you ask — only wanted on a remote
+host ([Installing on a remote host](HOST-BOOTSTRAP.md#installing-on-a-remote-host)). Idempotent — and if you forget
 `sudo`, it refuses loudly instead of installing into your own account.
 ([HOST-BOOTSTRAP.md](HOST-BOOTSTRAP.md))
 
-## 2. Log in as `buzai` and run setup
+## 2. Switch into `buzai` and run setup
 
 ```bash
-# from your workstation — your key now opens the buzai account directly
-ssh buzai@<host>
+# still on the host, from your admin account
+sudo -u buzai -i
 curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | bash
 ```
 
-(No key was copied — password-auth ssh, or you opted out? From your admin
-account on the server: `sudo -u buzai -i`, then the same `curl | bash`.)
+(Remote host with your keys copied? `ssh buzai@<host>` gets you there too.)
 
 That fetches the repo to `~/buzai-assistant` and runs **`make setup`**, which probes each
 step, skips what's done, and **pauses only at the three manual steps** — do each,
@@ -63,7 +63,7 @@ automatically. ([SETUP.md §7](SETUP.md))
 ## 4. Verify it's really working
 
 ```bash
-# in the buzai account (ssh buzai@<host>), from ~/buzai-assistant
+# in the buzai account (sudo -u buzai -i), from ~/buzai-assistant
 make smoke      # preflight for the 8-point check
 ```
 
@@ -74,9 +74,10 @@ trip it on purpose: [SECURITY-MODEL.md](SECURITY-MODEL.md) + [TRY-IT.md](TRY-IT.
 
 ## Coming back later
 
-Every future admin session is just `ssh buzai@<host>` and `cd ~/buzai-assistant` — `make
+Every future admin session is just `sudo -u buzai -i` and `cd ~/buzai-assistant` — `make
 help` is the verb index (`make service-status`, `make audit`, `make liveness`, …). Your
-sudo account is only ever needed again for OS-level work on the host itself.
+sudo account is only the way in; nothing you run as `buzai` needs root, and root
+itself is only needed again for OS-level work on the host.
 
 ---
 
