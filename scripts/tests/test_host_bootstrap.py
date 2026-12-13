@@ -16,6 +16,7 @@ handoff — and the docs are checked for drift alongside.
 
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -341,6 +342,210 @@ class TestSetupNoticesAUnitServingAnotherCheckout(unittest.TestCase):
         self.assertIn("unit_serves_this_checkout", step)
         self.assertIn("make service-install", step)
         self.assertIn(MIGRATION, step)
+
+
+def say_function() -> str:
+    """install.sh's one-line `say()`, which `shell_function` (multi-line bodies) can't cut."""
+    match = re.search(r"^say\(\) +\{.*\}$", INSTALL_SH.read_text(), re.MULTILINE)
+    if match is None:
+        raise AssertionError("install.sh defines no say()")
+    return match.group(0) + "\n"
+
+
+def run_lifted(script: str, env: dict[str, str]) -> str:
+    """Run lifted install.sh functions in bash; return stdout, failing on a nonzero exit.
+    bash is named by its full path, so a test may hand the script a PATH without it."""
+    bash = shutil.which("bash")
+    assert bash is not None
+    run = subprocess.run(
+        [bash, "-c", script],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    if run.returncode != 0:
+        raise AssertionError(f"exit {run.returncode}: {run.stderr}")
+    return run.stdout
+
+
+class TestTheBootstrapInstallsLocallyByDefault(unittest.TestCase):
+    """Issue #39. The usual install is on the machine the owner is sitting at. The root
+    phase used to copy the admin's authorized_keys by default and then send the owner to
+    `ssh buzai@<this-host>` — but those keys are the ones allowed INTO this machine, not
+    its own, so that step was refused. Keys are now copied only on request, and the next
+    step is always `sudo -u`."""
+
+    def setUp(self):
+        self.text = INSTALL_SH.read_text()
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name) / "home"
+        self.home.mkdir()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def copy_keys(self, **extra: str) -> str:
+        script = (
+            say_function()
+            + shell_function("refuse_symlink")
+            + shell_function("copy_admin_ssh_keys")
+            + f'ssh_ready=""\ncopy_admin_ssh_keys buzai "{self.home}"\necho "ready=$ssh_ready"\n'
+        )
+        # an invoking admin is present, so only the opt-in stands between it and a copy
+        env = {"PATH": "/usr/bin:/bin", "SUDO_USER": "someadmin", **extra}
+        return run_lifted(script, env)
+
+    def test_the_copy_defaults_to_off(self):
+        self.assertIn('"${BUZAI_COPY_SSH_KEYS:-0}" != "1"', self.text)
+        self.assertNotIn("BUZAI_COPY_SSH_KEYS:-1", self.text)
+
+    def test_a_default_bootstrap_copies_no_keys(self):
+        out = self.copy_keys()
+        self.assertIn("ssh key copy: off", out)
+        self.assertIn("BUZAI_COPY_SSH_KEYS=1", out)  # it says how to turn it on
+        self.assertTrue(out.rstrip().endswith("ready="), out)
+        self.assertFalse((self.home / ".ssh").exists())
+
+    def test_anything_but_1_leaves_it_off(self):
+        out = self.copy_keys(BUZAI_COPY_SSH_KEYS="0")
+        self.assertIn("ssh key copy: off", out)
+        self.assertFalse((self.home / ".ssh").exists())
+
+    def test_the_opt_in_copy_lists_what_it_copied(self):
+        step = shell_function("copy_admin_ssh_keys")
+        self.assertIn('list_ssh_keys "$admin_keys"', step)
+        # the safety rails of the old default copy are kept
+        self.assertIn('refuse_symlink "$home/.ssh/authorized_keys"', step)
+        self.assertIn("grep -qxF", step)
+        self.assertIn('chmod 600 "$home/.ssh/authorized_keys"', step)
+        self.assertIn("point-in-time snapshot", step)
+
+    def test_the_admin_refusal_leads_with_sudo(self):
+        refusal = shell_function("refuse_admin_account")
+        self.assertLess(refusal.index("sudo -u ${BUZAI_USER} -i"), refusal.index("ssh "))
+
+    def test_no_message_sends_the_owner_to_ssh_from_a_workstation(self):
+        self.assertNotIn("from your workstation", self.text)
+
+
+class TestCopiedKeysAreListedByFingerprint(unittest.TestCase):
+    """With BUZAI_COPY_SSH_KEYS=1 the copy takes every key that can log in as the admin,
+    stale ones included, into the account that holds the owner's hubs and credentials.
+    The owner has to be able to see which keys those are."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def listed(self, keys: Path, path: str) -> str:
+        script = say_function() + shell_function("list_ssh_keys") + f'list_ssh_keys "{keys}"\n'
+        return run_lifted(script, {"PATH": path})
+
+    def test_each_key_shows_its_fingerprint_and_comment(self):
+        if shutil.which("ssh-keygen") is None:
+            self.skipTest("ssh-keygen not installed")
+        lines = []
+        for comment in ("laptop key", "old phone"):
+            key = self.tmp / comment.replace(" ", "-")
+            subprocess.run(
+                ["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", comment, "-f", str(key)],
+                check=True,
+            )
+            lines.append(key.with_suffix(".pub").read_text().strip())
+        keys = self.tmp / "authorized_keys"
+        keys.write_text(f"{lines[0]}\n# a comment\nnot a key\nno-pty {lines[1]}\n")
+        out = self.listed(keys, "/usr/bin:/bin")
+        rows = [row for row in out.splitlines() if row.strip()]
+        self.assertEqual(len(rows), 2, out)
+        self.assertRegex(rows[0], r"SHA256:\S+ laptop key")
+        self.assertRegex(rows[1], r"SHA256:\S+ old phone")
+
+    def test_without_ssh_keygen_it_says_so(self):
+        # a PATH holding only sed, so `command -v ssh-keygen` finds nothing
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        sed = shutil.which("sed")
+        assert sed is not None
+        (bin_dir / "sed").symlink_to(sed)
+        keys = self.tmp / "authorized_keys"
+        keys.write_text("ssh-ed25519 AAAA test\n")
+        out = self.listed(keys, str(bin_dir))
+        self.assertIn("couldn't list fingerprints", out)
+        self.assertIn(str(keys), out)
+
+
+class TestTheClosingMessageSwitchesInWithSudo(unittest.TestCase):
+    def closing(self, ssh_ready: str, ref: str = "main") -> str:
+        script = (
+            say_function()
+            + shell_function("print_next_steps")
+            + f'print_next_steps buzai "{ssh_ready}"\n'
+        )
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "BUZAI_REF": ref,
+            "BUZAI_REPO": "https://example.invalid/buzai",
+        }
+        return run_lifted(script, env)
+
+    def test_the_next_step_is_sudo_u_when_no_keys_were_copied(self):
+        out = self.closing("")
+        self.assertIn("sudo -u buzai -i", out)
+        self.assertNotIn("ssh buzai@", out)
+        # and it points a remote installer at the opt-in
+        self.assertIn("BUZAI_COPY_SSH_KEYS=1", out)
+
+    def test_the_next_step_is_still_sudo_u_when_keys_were_copied(self):
+        out = self.closing("1")
+        self.assertIn("sudo -u buzai -i", out)
+        self.assertIn("ssh buzai@<this-host>", out)
+        self.assertLess(out.index("sudo -u buzai -i"), out.index("ssh buzai@"))
+        self.assertIn("Optional", out)
+
+    def test_the_user_phase_line_follows_the_switch(self):
+        out = self.closing("")
+        self.assertLess(out.index("sudo -u buzai -i"), out.index("install.sh | bash"))
+
+    def test_a_branch_bootstrap_still_passes_its_ref_on(self):
+        out = self.closing("", ref="some-branch")
+        self.assertIn("raw/some-branch/install.sh | BUZAI_REF=some-branch bash", out)
+
+
+class TestTheDocsLeadWithTheLocalInstall(unittest.TestCase):
+    """Remote install and service-account ssh live in one optional HOST-BOOTSTRAP section;
+    the other docs lead with `sudo -u` and link there."""
+
+    REMOTE_HEADING = "## Installing on a remote host"
+    REMOTE_LINK = "HOST-BOOTSTRAP.md#installing-on-a-remote-host"
+
+    def remote_section(self) -> str:
+        doc = HOST_BOOTSTRAP.read_text()
+        start = doc.index(self.REMOTE_HEADING)
+        end = doc.find("\n## ", start + 1)
+        return doc[start : end if end != -1 else len(doc)]
+
+    def test_the_remote_section_carries_the_opt_in_and_the_caveat(self):
+        section = self.remote_section()
+        self.assertIn("BUZAI_COPY_SSH_KEYS=1", section)
+        self.assertIn("data-center", section)
+        self.assertIn("pam_systemd", section)
+        self.assertIn("point-in-time snapshot", section)
+
+    def test_quickstart_and_setup_switch_in_with_sudo_and_link_the_remote_section(self):
+        for name in ("QUICKSTART.md", "SETUP.md"):
+            doc = (REPO_ROOT / "docs" / name).read_text()
+            self.assertIn("sudo -u buzai -i", doc, name)
+            self.assertIn(self.REMOTE_LINK, doc, name)
+            self.assertNotIn("BUZAI_COPY_SSH_KEYS=0", doc, name)
+            self.assertNotIn("from your workstation", doc, name)
+
+    def test_host_bootstrap_has_no_opt_out_instruction_left(self):
+        self.assertNotIn("BUZAI_COPY_SSH_KEYS=0", HOST_BOOTSTRAP.read_text())
 
 
 if __name__ == "__main__":
