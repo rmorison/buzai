@@ -80,8 +80,7 @@ refuses, whatever the command line says:
 - a tool with no classification in `connector-legs.toml` (the gate keeps asking for those
   anyway);
 - a tool classified as a read whose name says it changes something (a `send_…` tool caught by
-  a connector's read wildcard): fix
-  its classification first.
+  a connector's read wildcard): fix its classification first.
 
 `trust-demote` only tightens (to `review` by default, or `notify`), and needs no
 confirmation.
