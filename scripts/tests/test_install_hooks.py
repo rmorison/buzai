@@ -123,3 +123,20 @@ class TestInstall(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSettingsDefaults(unittest.TestCase):
+    """#65: the shipped example holds messages from other Claude sessions, unless the
+    owner already chose a value."""
+
+    REAL = json.loads(
+        (Path(__file__).resolve().parents[2] / "trust" / "settings.example.json").read_text()
+    )
+
+    def test_a_fresh_install_holds_peer_messages(self):
+        self.assertEqual(merge_hooks({}, self.REAL)["crossSessionInbound"], "hold")
+        self.assertNotIn("settings_defaults", merge_hooks({}, self.REAL))
+
+    def test_the_owners_choice_wins(self):
+        merged = merge_hooks({"crossSessionInbound": "accept"}, self.REAL)
+        self.assertEqual(merged["crossSessionInbound"], "accept")

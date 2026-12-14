@@ -69,6 +69,10 @@ def merge_hooks(existing: dict, example: dict) -> dict:
                 continue  # already wired -> idempotent
             dest.append(deepcopy(g))
             present |= _commands(g)
+    # Messages from other Claude sessions: held for the owner unless they chose a value.
+    # A delivered one still counts as untrusted (trust/mark_turn.py).
+    for key, value in (example.get("settings_defaults") or {}).items():
+        result.setdefault(key, value)
     return result
 
 

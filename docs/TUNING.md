@@ -222,6 +222,19 @@ safe form and refuse its dangerous one, such as a raw mail-protocol tool whose S
 would put recipients beyond every recipient check. Put your own denies in
 `deny.local.toml`; the shipped file's comments have a worked example.
 
+### Messages from other Claude sessions
+
+Your other Claude sessions can message this one, and a subagent's final report comes back
+the same way. Neither is you speaking, and either can relay content someone else wrote.
+So a turn another session started is marked untrusted. It starts with the
+untrusted-content leg already counted, and a send from it meets the risky-combination
+check, just as it would after reading an inbound email.
+
+Whether such a message is delivered at all is Claude Code's `crossSessionInbound`
+setting. `make trust-install` sets it to `hold` in `.claude/settings.json` unless you
+already chose a value. `hold` parks each message for your approval in the app; `accept`
+delivers it; `refuse` turns peer messages off.
+
 ### Known recipients — stop gating sends to people you trust
 
 A send to a **new** recipient always asks (so injected content can't quietly reach a new
