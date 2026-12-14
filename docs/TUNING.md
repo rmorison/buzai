@@ -115,6 +115,18 @@ hand. For the deeper reference see `trust/README.md`.
 > defaults. Put *your* promotions and recipients there, not in the tracked files — so your
 > personal trust choices never get shared or overwritten by an update.
 >
+> A local file adds to the shipped one; it can't weaken it:
+> - **Rules** in `connector-legs.local.toml` are added to the shipped rules. Use them to
+>   classify your own MCP servers. A local rule can add legs to a shipped tool, but it
+>   never removes one: a tool gets the legs of the best shipped match *and* the best local
+>   match.
+> - **Always-gate lists** (`classes`, `recipient_gated_classes`, `recipient_fields`) only
+>   grow.
+> - **A shipped gate binding holds.** A shipped tool bound to an always-gate class (a
+>   delete, a share link) or to a recipient-checked send class (`send_email`) stays there,
+>   whatever `policy.local.toml` maps it to.
+> - **Your known-recipients list** replaces the shipped one, which is empty.
+>
 > The assistant can't change these files for you: an edit from a session that has read
 > untrusted content is denied, and any other edit always asks. Make the change yourself.
 

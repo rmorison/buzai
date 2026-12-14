@@ -20,6 +20,16 @@ from trust.model import Decision
 # auto, as docs/GETTING-STARTED.md walks through) must not fail the gate's self-test.
 OWNER_OVERRIDES = shutil.ignore_patterns("*.local.toml")
 
+# A local MCP server for the suite, in its own local file the way an owner would add one:
+# mcp__sheets__* reads private data and writes where others can see.
+TEST_LOCAL_LEGS = '[[rule]]\nmatch = "mcp__sheets__*"\nlegs = ["private_read", "external_send"]\n'
+
+
+def copy_shipped(dest: Path) -> Path:
+    shutil.copytree(DEFAULT_CONFIG_DIR, dest, ignore=OWNER_OVERRIDES)
+    (dest / "connector-legs.local.toml").write_text(TEST_LOCAL_LEGS)
+    return dest
+
 
 class GateTestBase(unittest.TestCase):
     def setUp(self):
@@ -44,7 +54,7 @@ class GateTestBase(unittest.TestCase):
     def fixture_config(self, policy_overrides=None, known=None):
         """Copy shipped config to a temp dir, optionally overriding policy/known."""
         cdir = self.root / "config"
-        shutil.copytree(DEFAULT_CONFIG_DIR, cdir, ignore=OWNER_OVERRIDES)
+        copy_shipped(cdir)
         if policy_overrides is not None:
             (cdir / "policy.toml").write_text(policy_overrides)
         if known is not None:
@@ -56,7 +66,7 @@ class GateTestBase(unittest.TestCase):
         if config_dir is None:
             config_dir = self.root / "shipped-config"
             if not config_dir.exists():
-                shutil.copytree(DEFAULT_CONFIG_DIR, config_dir, ignore=OWNER_OVERRIDES)
+                copy_shipped(config_dir)
         return GateConfig(
             config_dir=config_dir, state_dir=str(self.state_dir), audit_dir=str(self.audit_dir)
         )

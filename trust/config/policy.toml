@@ -6,7 +6,7 @@
 # own tool name as the action class. Use real tool names — managed connectors are
 # mcp__claude_ai_<Server>__<tool>; local MCP servers are named by you. Examples:
 [classes_of]
-"mcp__sheets__append" = "sheet_append"
+# "mcp__sheets__append" = "sheet_append"   # a local server's tool, in policy.local.toml
 # Hard-gated managed-connector ops: bound to an always-gate class so they ASK
 # regardless of tier or any promotion below (connector catalog).
 "mcp__claude_ai_Google_Calendar__delete_event" = "delete"
