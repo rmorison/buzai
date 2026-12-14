@@ -7,6 +7,7 @@ from pathlib import Path
 from trust import audit, classify, legstate, policy, redact, tiers
 from trust.always_gate import is_always_gated
 from trust.config_loader import DEFAULT_CONFIG_DIR, load_config
+from trust.model import Leg, Tier
 
 # The shipped defaults alone. `make trust-check` runs this suite on a live instance, beside
 # the owner's gitignored *.local.toml tuning; a legitimate local rule or gate class must
@@ -17,8 +18,6 @@ CONFIG_DIR = DEFAULT_CONFIG_DIR
 def shipped(name: str) -> dict:
     return load_config(name, CONFIG_DIR, include_local=False)
 
-
-from trust.model import Leg, Tier
 
 # A well-known fake SSN, built at run time so this file holds no SSN-shaped text
 # for the repository's leak gate to refuse.
