@@ -367,6 +367,7 @@ Remote Control picker can tell the deployment from a dev checkout of the repo. N
 #   auth (PAUSE)     -> ~/.claude/.credentials.json non-empty
 #   connectors (PAUSE, optional) -> marker .buzai/setup-connectors-done (no local artifact exists)
 #   venv             -> .venv/bin/python executable
+#   trust-levels (optional, never pauses) -> marker .buzai/setup-trust-levels-done; no TTY skips
 #   test             -> run every time (cheap)
 #   trust-install    -> hooks present in .claude/settings.json
 #   prime-consent (PAUSE) -> remoteDialogSeen in ~/.claude.json (marker .buzai/setup-consent-done overrides)
@@ -461,6 +462,32 @@ confirm_or_pause() {
   pause_exit "(when finished:  touch $(checkout_display)/$marker  — or answer y here on the next run)"
 }
 
+# Optional, and never a pause: a non-interactive run (no TTY) skips it without a marker,
+# so it is offered again at a terminal. At a terminal, answering at all — y or the
+# default N — records the marker, so a re-run of setup does not ask again; the owner
+# changes levels any time with `make trust-levels`. Its failure never stops setup:
+# skipping leaves every connector strict, which is the shipped default.
+offer_trust_levels() {
+  local marker=".buzai/setup-trust-levels-done"
+  if [ -f "$marker" ]; then
+    say "   ok — chosen earlier (change any time: make trust-levels)"
+    return 0
+  fi
+  if [ ! -t 0 ]; then
+    say "   skipped (no terminal) — every connector asks first; to choose later: make trust-levels"
+    return 0
+  fi
+  say "   Every connector asks before each action (strict). You can let reads run without"
+  say "   asking, per connector. Deletes, share links, money and new recipients always ask."
+  local a=""
+  read -r -p "   Choose a level per connector now? [y/N] " a || a=""
+  case "$a" in
+    y|Y) make trust-levels || say "   not changed — everything stays strict; re-run: make trust-levels" ;;
+    *) say "   skipped — everything stays strict; choose any time: make trust-levels" ;;
+  esac
+  touch "$marker"
+}
+
 setup_phase() {
   [ -f Makefile ] && [ -d trust ] && [ -d scripts ] || fail "run from the repo root (e.g. cd ~/buzai-assistant)"
   # Same footgun as the user phase, reachable directly via `git clone` + `make setup`
@@ -477,7 +504,7 @@ setup_phase() {
     fail "CLAUDE_CODE_OAUTH_TOKEN is set. That token type cannot register Remote Control (the service would start 'active' but never appear at claude.ai/code) and it overrides 'claude auth login'. Unset it — in this shell and any service environment — then re-run make setup."
   fi
 
-  step "1/9 Claude Code binary"
+  step "1/10 Claude Code binary"
   if command -v claude >/dev/null 2>&1; then
     say "   ok — $(claude --version 2>/dev/null | head -1)"
   else
@@ -489,7 +516,7 @@ setup_phase() {
     say "   ok — installed"
   fi
 
-  step "2/9 Claude.ai subscription auth (manual pause #1)"
+  step "2/10 Claude.ai subscription auth (manual pause #1)"
   if [ -s "$HOME/.claude/.credentials.json" ]; then
     say "   ok — credentials present"
   else
@@ -512,23 +539,26 @@ After \"Login successful\", leave Claude Code with  /exit  (or Ctrl-D twice).
 Details: docs/SETUP.md §3."
   fi
 
-  step "3/9 Managed connectors (manual pause #2 — optional)"
+  step "3/10 Managed connectors (manual pause #2 — optional)"
   confirm_or_pause setup-connectors-done \
 "Enable the connectors you want at  https://claude.ai/settings/connectors  (browser,
 any machine), then classify them for the trust gate: docs/SETUP.md §4 and
 'cd $(checkout_display) && make trust-check'. Skip freely — you can add connectors any time."
 
-  step "4/9 Pinned Python venv"
+  step "4/10 Pinned Python venv"
   if [ -x .venv/bin/python ]; then
     say "   ok — $(.venv/bin/python --version)"
   else
     make venv
   fi
 
-  step "5/9 Test suite"
+  step "5/10 Trust level per connector (optional)"
+  offer_trust_levels
+
+  step "6/10 Test suite"
   run_tests_quietly make test
 
-  step "6/9 Trust gate wiring"
+  step "7/10 Trust gate wiring"
   if grep -qs 'trust/bin/gate' .claude/settings.json; then
     say "   ok — hooks present in .claude/settings.json"
   else
@@ -536,7 +566,7 @@ any machine), then classify them for the trust gate: docs/SETUP.md §4 and
     say "   note: hooks load at session start — if you had an interactive claude session open here, restart it."
   fi
 
-  step "7/9 Remote Control consent prime (manual pause #3)"
+  step "8/10 Remote Control consent prime (manual pause #3)"
   # Probed, not asked: consent_recorded reads the flag Claude Code sets once the owner
   # answers the dialog, so a plain stop is enough and the re-run sees the result. The
   # marker stays as a by-hand override, in case a Claude Code release moves that flag
@@ -558,7 +588,7 @@ Details: docs/SETUP.md §6.
  touch $(checkout_display)/.buzai/setup-consent-done)"
   fi
 
-  step "8/9 Always-on service"
+  step "9/10 Always-on service"
   if [ -f "$HOME/.config/systemd/user/claude-remote.service" ]; then
     # Present is not enough: after a move, or with two checkouts on the host, the unit
     # can serve another one. Refuse rather than reinstall: repointing a working service
@@ -579,7 +609,7 @@ Moved from ~/buzai? docs/SETUP.md, \"Moving an existing install to ~/buzai-assis
     sleep 3
   fi
 
-  step "9/9 Liveness (the real success check — not just 'active')"
+  step "10/10 Liveness (the real success check — not just 'active')"
   if make liveness; then
     say ""
     say "Setup complete. First use: attach from claude.ai/code or the Claude mobile app's"
@@ -596,7 +626,7 @@ Moved from ~/buzai? docs/SETUP.md, \"Moving an existing install to ~/buzai-assis
     say "(and docs/SMOKE-TEST.md)."
   else
     fail "service is up but NOT-LIVE (no relay socket). Most common cause: the consent
-prime (step 7) wasn't actually completed — re-run 'make prime-consent', confirm the
+prime (step 8) wasn't actually completed — re-run 'make prime-consent', confirm the
 session at claude.ai/code, then 'make service-restart' and 'make liveness'.
 More: docs/TROUBLESHOOTING.md"
   fi

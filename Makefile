@@ -30,7 +30,8 @@ UNIT    := $(SYSTEMD_USER)/claude-remote.service
 
 # `audit` MUST be .PHONY — a live workspace has an `audit/` directory, and without this
 # Make would treat the target as a satisfied file and skip the recipe.
-.PHONY: help bootstrap uninstall setup claude-install venv test trust-install trust-check hub-init \
+.PHONY: help bootstrap uninstall setup claude-install venv test trust-install trust-check \
+        trust-promote trust-demote trust-levels trust-review hub-init \
         hub-remote-check hub-push hub-review liveness audit doctor smoke env-url auth \
         prime-consent service-install service-start service-stop service-restart \
         service-status lint dev
@@ -77,6 +78,24 @@ trust-install: ## Merge the trust-gate hooks into .claude/settings.json + lock a
 
 trust-check: ## Validate trust-gate config parses + the gate self-test passes
 	$(PY) scripts/trust_check.py
+
+# The only writers of trust/config/policy.local.toml besides your own editor. The assistant
+# may PRINT one of these commands (/trust-review does) but never runs it: you run it, in
+# your own terminal. Named arguments only, so the command reads plainly; the script refuses
+# always-gate classes, unmapped tools and unknown levels whatever the command line says.
+# The script accepts plain names only (letters, digits, _ - .); read a pasted command
+# before running it, as you would any other.
+trust-promote: ## Loosen one action class (you run this): CLASS=… LEVEL=auto|notify|review [TOOLS=a,b] [YES=1]
+	$(PY) scripts/trust_promote.py promote --class '$(CLASS)' --level '$(LEVEL)' --tools '$(TOOLS)' $(if $(YES),--yes)
+
+trust-demote: ## Tighten one action class (no confirmation): CLASS=… [LEVEL=review|notify] [TOOLS=a,b]
+	$(PY) scripts/trust_promote.py demote --class '$(CLASS)' --level '$(or $(LEVEL),review)' --tools '$(TOOLS)'
+
+trust-levels: ## Pick strict / balanced / relaxed per connector (interactive; re-run any time)
+	$(PY) scripts/trust_levels.py
+
+trust-review: ## Read-only: what the gate keeps asking about, with the trust-promote command for each
+	$(PY) scripts/trust_review.py
 
 hub-init: ## Create + seed the private hub repo outside the checkout (idempotent; stops before the remote)
 	$(PY) scripts/hub_init.py

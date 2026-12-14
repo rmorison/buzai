@@ -212,6 +212,14 @@ Claude Code session logged in as that account.
    for send-override exhaustiveness (the STANDING RULE in `connector-legs.toml`), and
    optionally run the substrate check in `trust/tests/smoke_substrate.md` step 5.
 
+4. **Choose a trust level per connector (optional).** Out of the box every connector
+   asks before each action. `make setup` offers this once, right after the venv step
+   (`5/10 Trust level per connector`): answer **y** to run **`make trust-levels`**, or
+   press Enter to skip and stay strict. It never pauses setup, and a run without a
+   terminal skips it. Re-run `make trust-levels` any time; the levels (strict /
+   balanced / relaxed) and the commands for changing one thing at a time
+   (`/trust-review`, `make trust-promote`) are in [`TUNING.md`](TUNING.md).
+
 ### Local MCP connectors — expert path, at your own risk
 
 > **At your own risk.** Local MCP servers run as your buzai user with whatever

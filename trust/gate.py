@@ -3,7 +3,8 @@
 Order of checks (HTD):
   1. Resolve tier from provenance (metadata only).
   2. Classify this call's legs; accumulate across the session (sticky untrusted).
-  3. Protected-config edit? allow only owner-tier / no-untrusted-content task (R8).
+  3. Protected-config edit? deny unless owner-tier / no-untrusted-content task (R8);
+     when allowed, it still always asks — never runs on a Write/Edit promotion.
   4. Always-gate list (incl. new-recipient sends)? → ASK.
   5. All three legs accumulated? → DENY with a decompose-and-reapprove reason (R5).
   6. Otherwise policy tier: review→ASK, notify→ALLOW(+notify), auto→ALLOW.
@@ -159,6 +160,21 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
                     action_class=ac,
                 )
             )
+        # Allowed to ask, never to run unasked. Without this an owner-tier edit fell
+        # through to the standing policy, so promoting Write/Edit to auto would let a
+        # session rewrite its own trust policy silently. Loosening the gate is the
+        # owner's to run, from their own terminal (make trust-promote and friends).
+        return finish(
+            GateResult(
+                Decision.ASK,
+                "edit to a protected trust config always asks. To change the trust "
+                "policy, the owner runs make trust-promote / trust-demote / trust-levels "
+                "in their own terminal",
+                tier=tier,
+                legs=acc,
+                action_class=ac,
+            )
+        )
 
     # 4. always-gate list (pass the send-leg so unmapped send tools still gate)
     gated, reason = is_always_gated(

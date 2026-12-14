@@ -137,25 +137,25 @@ class TestConsentStepProbesLikeEveryOtherStep(unittest.TestCase):
         self.assertIn("consent_recorded()", self.text)
         self.assertIn("remoteDialogSeen", self.text)
 
-    def step_seven(self) -> str:
-        start = self.text.index('step "7/9')
-        return self.text[start : self.text.index('step "8/9', start)]
+    def consent_step(self) -> str:
+        start = self.text.index('step "8/10')
+        return self.text[start : self.text.index('step "9/10', start)]
 
-    def test_step_seven_uses_it_to_skip(self):
-        self.assertIn("if consent_recorded ||", self.step_seven())
-        self.assertIn("consent recorded", self.step_seven())
+    def test_the_consent_step_uses_it_to_skip(self):
+        self.assertIn("if consent_recorded ||", self.consent_step())
+        self.assertIn("consent recorded", self.consent_step())
 
     def test_the_pause_asks_nothing(self):
         # The probe sees the consent on the re-run, so the step is a plain stop. A y/N
         # prompt here could only be answered N on the first pass, which read as
         # "no, don't go ahead" to an owner who meant to go ahead (smoke-test finding).
-        step = self.step_seven()
+        step = self.consent_step()
         self.assertNotIn("confirm_or_pause", step)
         self.assertNotIn("answer N", step)
         self.assertIn("pause_exit", step)
 
     def test_a_by_hand_marker_still_overrides_a_probe_that_misses(self):
-        step = self.step_seven()
+        step = self.consent_step()
         self.assertIn("[ -f .buzai/setup-consent-done ]", step)
         self.assertIn("touch $(checkout_display)/.buzai/setup-consent-done", step)
 
@@ -434,7 +434,7 @@ class TestSetupNoticesAUnitServingAnotherCheckout(unittest.TestCase):
 
     def test_setup_refuses_with_the_fix_named(self):
         text = INSTALL_SH.read_text()
-        step = text[text.index('step "8/9') : text.index('step "9/9')]
+        step = text[text.index('step "9/10') : text.index('step "10/10')]
         self.assertIn("unit_serves_this_checkout", step)
         self.assertIn("make service-install", step)
         self.assertIn(MIGRATION, step)
@@ -442,7 +442,7 @@ class TestSetupNoticesAUnitServingAnotherCheckout(unittest.TestCase):
     def test_setup_silences_service_installs_reminder(self):
         # issue #45: setup checked the consent at step 7 and starts the service next
         text = INSTALL_SH.read_text()
-        step = text[text.index('step "8/9') : text.index('step "9/9')]
+        step = text[text.index('step "9/10') : text.index('step "10/10')]
         self.assertIn("make service-install FROM_SETUP=1", step)
 
 
@@ -733,9 +733,9 @@ class TestSetupRunsTheTestSuiteQuietly(unittest.TestCase):
         self.assertIn("setup stopped", run.stderr)
         self.assertNotIn("after", run.stdout)
 
-    def test_step_five_uses_it_and_make_test_stays_verbose(self):
+    def test_step_six_uses_it_and_make_test_stays_verbose(self):
         text = INSTALL_SH.read_text()
-        step = text[text.index('step "5/9') : text.index('step "6/9')]
+        step = text[text.index('step "6/10') : text.index('step "7/10')]
         self.assertIn("run_tests_quietly make test", step)
         makefile = (REPO_ROOT / "Makefile").read_text()
         recipe = makefile[makefile.index("\ntest:") : makefile.index("\ntrust-install:")]

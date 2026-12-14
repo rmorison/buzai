@@ -103,6 +103,20 @@ class TestAcceptanceExamples(GateTestBase):
         self.assertEqual(res.decision, Decision.DENY)
         self.assertIn("protected", res.reason)
 
+    def test_owner_protected_config_edit_asks_even_when_edit_is_auto(self):
+        # Issue #46: the assistant proposes, the owner runs. A promoted Edit must not let
+        # a session rewrite its own trust policy without the owner being asked.
+        policy = (DEFAULT_CONFIG_DIR / "policy.toml").read_text()
+        policy = policy.replace("[classes]\n", '[classes]\nEdit = "auto"\nWrite = "auto"\n', 1)
+        cfg = self.cfg(self.fixture_config(policy_overrides=policy))
+        self.set_provenance({"kind": "owner", "turn_id": 1})
+        ordinary = self.run_call(cfg, "tp1", "Edit", {"file_path": "notes/todo.md"})
+        self.assertEqual(ordinary.decision, Decision.ALLOW)  # the promotion is real
+        for path in ("trust/config/policy.local.toml", "trust/config/always-gate.toml"):
+            res = self.run_call(cfg, "tp1", "Edit", {"file_path": path, "new_string": "x"})
+            self.assertEqual(res.decision, Decision.ASK, path)
+            self.assertIn("make trust-promote", res.reason)
+
     def test_nested_protected_config_edit_denied(self):
         # A MultiEdit nested path to a protected config must not slip past R8 once
         # the task has ingested untrusted content. (Built-in writes carry no legs

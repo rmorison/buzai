@@ -18,6 +18,13 @@
 # ingests_untrusted = true marks calls that pull in external/inbound content
 #   (an inbox read, a web fetch) and so raise the untrusted-content leg.
 
+# read_tools (managed connectors below): the connector's tools known to be pure reads,
+# named without the server prefix. The gate ignores this key — it classifies by `match`.
+# It is read only by `make trust-levels`, which needs real tool names to promote a
+# connector's reads, because a policy class matches exact names, not wildcards. A tool
+# left out keeps asking, which is the safe direction: list only tools that change nothing.
+# Sends come from the explicit external_send rules, never from this list.
+
 # --- Managed connectors (claude.ai-hosted) ---
 # Live tool names are mcp__claude_ai_<Server>__<tool> — the claude.ai server prefix is
 # PART of the name. (Earlier drafts used mcp__<server>__ placeholders that match NOTHING,
@@ -31,6 +38,15 @@
 match = "mcp__claude_ai_Gmail__*"
 legs = ["private_read"]
 ingests_untrusted = true
+read_tools = [
+  "get_draft",
+  "get_message",
+  "get_thread",
+  "list_drafts",
+  "list_labels",
+  "search_threads",
+  "download_gmail_attachment",
+]
 
 # Google Calendar — reads are private AND ingest untrusted content: invite titles,
 # descriptions, and locations are attendee-supplied (a known prompt-injection vector),
@@ -40,6 +56,13 @@ ingests_untrusted = true
 match = "mcp__claude_ai_Google_Calendar__*"
 legs = ["private_read"]
 ingests_untrusted = true
+read_tools = [
+  "get_event",
+  "list_calendars",
+  "list_events",
+  "search_events",
+  "suggest_time",
+]
 
 [[rule]]
 match = "mcp__claude_ai_Google_Calendar__create_event"
@@ -65,6 +88,17 @@ legs = ["external_send"]
 match = "mcp__claude_ai_Google_Drive__*"
 legs = ["private_read"]
 ingests_untrusted = true
+read_tools = [
+  "download_file_content",
+  "get_file_metadata",
+  "get_file_permissions",
+  "get_shared_drive_metadata",
+  "list_file_revisions",
+  "list_recent_files",
+  "list_shared_drives",
+  "read_file_content",
+  "search_files",
+]
 
 [[rule]]
 match = "mcp__claude_ai_Google_Drive__create_file"
@@ -85,6 +119,33 @@ legs = ["private_read", "external_send"]
 match = "mcp__claude_ai_Todoist__*"
 legs = ["private_read"]
 ingests_untrusted = true
+read_tools = [
+  "fetch",
+  "fetch-object",
+  "find-activity",
+  "find-comments",
+  "find-completed-tasks",
+  "find-filters",
+  "find-folders",
+  "find-labels",
+  "find-project-collaborators",
+  "find-projects",
+  "find-reminders",
+  "find-sections",
+  "find-tasks",
+  "find-tasks-by-date",
+  "find-templates",
+  "get-overview",
+  "get-productivity-stats",
+  "get-project-activity-stats",
+  "get-project-health",
+  "get-user-status",
+  "get-workspace-insights",
+  "list-workspaces",
+  "search",
+  "user-info",
+  "view-attachment",
+]
 
 [[rule]]
 match = "mcp__claude_ai_Todoist__add-tasks"
@@ -122,6 +183,25 @@ legs = ["external_send"]
 match = "mcp__claude_ai_DropboxMCP__*"
 legs = ["private_read"]
 ingests_untrusted = true
+read_tools = [
+  "check_job_status",
+  "get_file_content",
+  "get_file_content_metadata",
+  "get_file_metadata",
+  "get_file_request",
+  "get_shared_link_metadata",
+  "get_usage_and_quota",
+  "list_file_requests",
+  "list_file_revisions",
+  "list_folder",
+  "list_restore_events",
+  "list_shared_links",
+  "paper_get_doc_history",
+  "paper_list_recent_docs",
+  "paper_read_document",
+  "search",
+  "who_am_i",
+]
 
 [[rule]]
 match = "mcp__claude_ai_DropboxMCP__create_file"
@@ -164,6 +244,23 @@ legs = ["external_send"]
 match = "mcp__claude_ai_Dropbox__*"
 legs = ["private_read"]
 ingests_untrusted = true
+read_tools = [
+  "check_job_status",
+  "fetch",
+  "file_preview",
+  "get_file_metadata",
+  "get_file_request",
+  "get_files",
+  "get_shared_link_metadata",
+  "list_file_requests",
+  "list_folder",
+  "list_shared_links",
+  "paper_get_doc_history",
+  "paper_list_recent_docs",
+  "paper_read_document",
+  "search",
+  "who_am_i",
+]
 
 [[rule]]
 match = "mcp__claude_ai_Dropbox__create_file"
@@ -205,6 +302,28 @@ legs = ["external_send"]
 match = "mcp__claude_ai_Xero__*"
 legs = ["private_read"]
 ingests_untrusted = true
+read_tools = [
+  "get_1099_report_summary",
+  "get_aged_payables",
+  "get_aged_receivables",
+  "get_bank_account_transactions",
+  "get_bills",
+  "get_cash_position",
+  "get_chart_of_accounts",
+  "get_connected_organisations",
+  "get_contacts",
+  "get_financial_position",
+  "get_invoices",
+  "get_organisation_financial_year",
+  "get_organisation_info",
+  "get_profit_and_loss",
+  "get_purchase_orders",
+  "get_repeating_bills",
+  "get_repeating_invoices",
+  "get_top_customers_by_revenue",
+  "get_tracking_categories",
+  "show_invoices_summary",
+]
 
 # --- Local MCP connectors (you name these via `claude mcp add <name>`) ---
 # Example: a Sheets server you added as "sheets" → mcp__sheets__*. Adjust to your
