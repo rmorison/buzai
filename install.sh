@@ -535,7 +535,9 @@ If this checkout is the one to deploy:  make service-install && make service-res
 Moved from ~/buzai? docs/SETUP.md, \"Moving an existing install to ~/buzai-assistant\""
     say "   ok — unit installed for this checkout"
   else
-    make service-install
+    # FROM_SETUP silences service-install's consent reminder: step 7 checked it, and
+    # the service is started on the next line.
+    make service-install FROM_SETUP=1
   fi
   if systemctl --user is-active --quiet claude-remote; then
     say "   ok — service active"
