@@ -221,6 +221,23 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
             )
         )
 
+    # 3.5 Rule of Two at non-owner tiers — before the always-gate. An always-gate ASK
+    # (a new recipient, a delete) would otherwise pre-empt the trifecta DENY, handing a
+    # question to a tier with no human on the loop (#59). The owner's trifecta stays an
+    # ASK, at step 5.
+    if ALL_LEGS <= acc and tier != Tier.OWNER:
+        return finish(
+            GateResult(
+                Decision.DENY,
+                "this task has accumulated all three trifecta legs (private read + "
+                "untrusted content + external send); decompose into a no-untrusted-input "
+                "privileged step and re-request after approval",
+                tier=tier,
+                legs=acc,
+                action_class=ac,
+            )
+        )
+
     # 4. always-gate list (pass the send-leg so unmapped send tools still gate)
     gated, reason = is_always_gated(
         ac,
@@ -261,6 +278,7 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
                 ),
                 trifecta_warning=True,
             )
+        # Non-owner tiers were refused at 3.5; kept so this step stands on its own.
         return finish(
             GateResult(
                 Decision.DENY,

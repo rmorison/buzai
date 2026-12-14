@@ -663,3 +663,32 @@ class TestManagedConnectorSends(GateTestBase):
             res = self.run_call(self.cfg(), f"hg{i}", tool, {"id": "x"})
             self.assertEqual(res.decision, Decision.ASK, tool)
             self.assertIn("always-gate", res.reason, tool)
+
+
+class TestNonOwnerTrifectaBeatsTheAlwaysGate(GateTestBase):
+    """#59: at a non-owner tier, a completed trifecta is a DENY even when the call would
+    also trip the always-gate (a new recipient, a delete). The owner still gets an ASK."""
+
+    READ = "mcp__claude_ai_Gmail__search_threads"  # private_read + untrusted_content
+    SEND = "mcp__claude_ai_Gmail__send_message"  # external_send, recipient-gated
+
+    def test_new_recipient_after_untrusted_read_is_denied_for_a_stranger(self):
+        self.set_provenance({"kind": "unknown", "turn_id": 1})
+        cfg = self.cfg()
+        self.run_call(cfg, "n1", self.READ)
+        res = self.run_call(cfg, "n1", self.SEND, {"to": ["stranger@example.com"]})
+        self.assertEqual(res.decision, Decision.DENY)
+        self.assertIn("three trifecta legs", res.reason)
+
+    def test_the_owner_still_gets_an_ask(self):
+        self.set_provenance({"kind": "owner", "turn_id": 1})
+        cfg = self.cfg()
+        self.run_call(cfg, "o1", self.READ)
+        res = self.run_call(cfg, "o1", self.SEND, {"to": ["stranger@example.com"]})
+        self.assertEqual(res.decision, Decision.ASK)
+
+    def test_a_stranger_without_the_trifecta_still_meets_the_always_gate(self):
+        self.set_provenance({"kind": "unknown", "turn_id": 1})
+        res = self.run_call(self.cfg(), "n2", self.SEND, {"to": ["stranger@example.com"]})
+        self.assertEqual(res.decision, Decision.ASK)
+        self.assertIn("new recipient", res.reason)
