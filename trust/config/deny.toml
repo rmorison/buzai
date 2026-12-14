@@ -1,0 +1,26 @@
+# Calls that are refused outright, at every tier, before any other check. A deny can't
+# be promoted away, and a local file can only add to this list (deny.local.toml rules
+# are appended; a shipped deny can't be removed). This file is protected like the rest.
+#
+# Each [[deny]] names a tool (exact, or a prefix ending in `*`) and, optionally, an
+# argument to look at. With no `field`, every call to the tool is refused. With a field
+# (a key, or a path like `a.b` / `a[]` as in recipient_fields), the call is refused when
+# a value there `equals` one of the listed values, or `contains` one of the listed
+# substrings. Matching ignores case. `reason` is shown with the refusal.
+#
+# Example (in deny.local.toml): a raw mail-protocol tool whose SMTP form puts recipients
+# in free text, past every recipient check, while its IMAP form stays usable:
+#
+#   [[deny]]
+#   match = "mcp__email__email_command"
+#   field = "protocol"
+#   equals = ["smtp"]
+#   reason = "raw SMTP bypasses recipient checks; send with send_email"
+#
+#   [[deny]]
+#   match = "mcp__email__email_command"
+#   field = "command"
+#   contains = ["RCPT TO", "DATA"]
+#   reason = "raw SMTP commands bypass recipient checks"
+
+deny = []

@@ -13,7 +13,7 @@ def known_recipients(config: dict) -> set[str]:
     return set(config.get("recipients", []) or [])
 
 
-def _walk(value, parts):
+def values_at(value, parts):
     """Values at a recipient path below `value`: `a.b` steps into tables, `a[]` into
     every item of a list. A list or string at the end of the path yields its strings."""
     if not parts:
@@ -33,9 +33,9 @@ def _walk(value, parts):
     if each:
         if isinstance(child, (list, tuple)):
             for item in child:
-                yield from _walk(item, rest)
+                yield from values_at(item, rest)
     else:
-        yield from _walk(child, rest)
+        yield from values_at(child, rest)
 
 
 def _extract_recipients(tool_input: dict, fields) -> list[str]:
@@ -43,7 +43,7 @@ def _extract_recipients(tool_input: dict, fields) -> list[str]:
     path into nested input (`attendees[].email`, `recipients[].email_address`)."""
     out = []
     for field in fields:
-        out.extend(_walk(tool_input, [p for p in str(field).split(".") if p]))
+        out.extend(values_at(tool_input, [p for p in str(field).split(".") if p]))
     return out
 
 

@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 
 from . import audit, classify, legstate, policy, provenance, tiers
-from .always_gate import is_always_gated
+from .always_gate import values_at, is_always_gated
 from .config_loader import load_config
 from .model import ALL_LEGS, Decision, GateResult, Leg, Tier
 
@@ -33,6 +33,8 @@ PROTECTED_CONFIG_NAMES = {
     "tiers.local.toml",
     "connector-legs.toml",
     "connector-legs.local.toml",
+    "deny.toml",
+    "deny.local.toml",
 }
 _WRITE_TOOL = re.compile(r"(?i)(write|edit|update|delete|remove|create|put|patch|move)")
 
@@ -47,6 +49,7 @@ class GateConfig:
         self.shipped_policy = load_config("policy", config_dir, include_local=False)
         self.always_gate = load_config("always-gate", config_dir)
         self.known_recipients = load_config("known-recipients", config_dir)
+        self.deny = load_config("deny", config_dir)
         self.state_dir = state_dir or ".buzai/legstate"
         self.audit_dir = audit_dir or "audit"
         self.workspace = workspace
@@ -63,6 +66,27 @@ def _action_class(tool_name: str, cfg: GateConfig) -> str:
     if shipped != tool_name and shipped in gate_classes:
         return shipped
     return policy.action_class(tool_name, cfg.policy)
+
+
+def _deny_reason(tool_name: str, tool_input: dict, config: dict) -> str | None:
+    """The reason of the first deny rule this call matches, or None."""
+    for rule in config.get("deny", []) or []:
+        if not isinstance(rule, dict):
+            continue
+        pat = str(rule.get("match", ""))
+        hit = tool_name.startswith(pat[:-1]) if pat.endswith("*") else tool_name == pat
+        if not pat or not hit:
+            continue
+        field = rule.get("field")
+        why = rule.get("reason") or "a deny rule"
+        if not field:
+            return why
+        values = [v.lower() for v in values_at(tool_input, [p for p in str(field).split(".") if p])]
+        equals = {str(v).lower() for v in rule.get("equals", []) or []}
+        contains = [str(v).lower() for v in rule.get("contains", []) or []]
+        if any(v in equals or any(c in v for c in contains) for v in values):
+            return why
+    return None
 
 
 def _iter_strings(obj):
@@ -145,6 +169,13 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
             entry["trifecta_warning"] = True
         audit.record(entry, cfg.audit_dir)
         return result
+
+    # 0. deny rules — refused at every tier, before anything else (deny.toml)
+    why = _deny_reason(tool_name, tool_input, cfg.deny)
+    if why:
+        return finish(
+            GateResult(Decision.DENY, f"denied: {why}", tier=tier, legs=acc, action_class=ac)
+        )
 
     # 2.5 trust-state integrity — provenance/legstate are never tool-writable.
     # Unconditional (independent of tier/legs): a write here could forge the owner
