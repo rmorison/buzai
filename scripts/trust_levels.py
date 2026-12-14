@@ -87,9 +87,7 @@ def connectors(cfg: Configs) -> list[Connector]:
     out: list[Connector] = []
     for rule in rules:
         match = rule.get("match", "")
-        if rule.get(LOCAL_MARK) or not (
-            match.startswith(MANAGED_PREFIX) and match.endswith("__*")
-        ):
+        if rule.get(LOCAL_MARK) or not (match.startswith(MANAGED_PREFIX) and match.endswith("__*")):
             continue  # a preset is a shipped wildcard rule; local rules only add to it
         prefix = match[:-1]
         token = prefix[len(MANAGED_PREFIX) : -2]
