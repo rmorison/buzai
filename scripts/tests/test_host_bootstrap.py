@@ -611,6 +611,25 @@ class TestTheClosingMessageSwitchesInWithSudo(unittest.TestCase):
         out = self.closing("", ref="some-branch")
         self.assertIn("raw/some-branch/install.sh | BUZAI_REF=some-branch bash", out)
 
+    # Issue #41: the fallback clone line ignored BUZAI_REF, so following it on a branch
+    # bootstrap installed main.
+    def test_a_branch_bootstraps_fallback_clone_names_the_branch(self):
+        out = self.closing("", ref="some-branch")
+        self.assertIn(
+            "(or: git clone --branch some-branch https://example.invalid/buzai.git "
+            "~/buzai-assistant && cd ~/buzai-assistant && make setup)",
+            out,
+        )
+
+    def test_a_main_bootstraps_fallback_clone_is_unchanged(self):
+        out = self.closing("")
+        self.assertIn(
+            "(or: git clone https://example.invalid/buzai.git "
+            "~/buzai-assistant && cd ~/buzai-assistant && make setup)",
+            out,
+        )
+        self.assertNotIn("--branch", out)
+
 
 class TestTheDocsLeadWithTheLocalInstall(unittest.TestCase):
     """Remote install and service-account ssh live in one optional HOST-BOOTSTRAP section;

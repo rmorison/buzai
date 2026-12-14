@@ -164,7 +164,11 @@ print_next_steps() {
     say "    curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | BUZAI_REF=${BUZAI_REF} bash"
   fi
   say ""
-  say "(or: git clone ${BUZAI_REPO}.git ~/buzai-assistant && cd ~/buzai-assistant && make setup)"
+  # The fallback must fetch the same ref, or it installs main onto an account
+  # bootstrapped from a branch.
+  local branch_arg=""
+  [ "$BUZAI_REF" = "main" ] || branch_arg="--branch ${BUZAI_REF} "
+  say "(or: git clone ${branch_arg}${BUZAI_REPO}.git ~/buzai-assistant && cd ~/buzai-assistant && make setup)"
   say ""
   if [ -n "$ssh_ready" ]; then
     say "Optional, for later sessions: from a machine whose key was listed above,"
