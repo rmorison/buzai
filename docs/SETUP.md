@@ -216,7 +216,9 @@ Claude Code session logged in as that account.
    asks before each action. `make setup` offers this once, right after the venv step
    (`5/10 Trust level per connector`): answer **y** to run **`make trust-levels`**, or
    press Enter to skip and stay strict. It never pauses setup, and a run without a
-   terminal skips it. Re-run `make trust-levels` any time; the levels (strict /
+   terminal skips it. At each connector's prompt, `?` prints, tool by tool, what strict,
+   balanced and relaxed would each let it do, then asks again. Re-run
+   `make trust-levels` any time; the levels (strict /
    balanced / relaxed) and the commands for changing one thing at a time
    (`/trust-review`, `make trust-promote`) are in [`TUNING.md`](TUNING.md).
 

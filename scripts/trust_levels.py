@@ -17,7 +17,8 @@ Local MCP servers appear here once `make trust-classify` has classified them.
 
 Managed connectors live on the claude.ai account, so which ones are connected cannot be
 read from disk. The loop offers every connector that has a preset and lets the owner
-pick, skip with Enter, or keep what was chosen before. Always-gate tools (deletes, share
+pick, skip with Enter, or keep what was chosen before; `?` prints, tool by tool, what each
+level would let that connector do, then asks again. Always-gate tools (deletes, share
 links) are left alone at every level, and the writer refuses anything else that would
 touch them.
 
@@ -28,6 +29,7 @@ shown as the current level next time; writing the same level again changes nothi
 from __future__ import annotations
 
 import sys
+import textwrap
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,6 +59,7 @@ PRESETS = {
     "relaxed": (policy.AUTO, policy.NOTIFY),
 }
 _KEYS = {"s": "strict", "b": "balanced", "r": "relaxed"}
+_HELP = ("?", "h")
 
 
 @dataclass
@@ -178,6 +181,54 @@ def summary(conn: Connector) -> list[str]:
     return lines
 
 
+def _tool_list(label: str, tools: list[str], prefix: str) -> list[str]:
+    """`label` then every tool name (short form), wrapped under it."""
+    names = ", ".join(t[len(prefix) :] for t in tools)
+    return textwrap.wrap(
+        f"{label} {names}", width=92, initial_indent="      ", subsequent_indent="        "
+    )
+
+
+def details(conn: Connector) -> list[str]:
+    """Tool by tool, what each level lets this connector do: the `?` answer."""
+    p = conn.prefix
+    lines = [f"  What each level means for {conn.display}:"]
+    for level in ("strict", "balanced", "relaxed"):
+        reads, changes = PRESETS[level]
+        lines.append(f"    {level}")
+        groups: dict[str, list[str]] = {}
+        for tools, lvl in ((conn.reads, reads), (conn.changes, changes)):
+            groups.setdefault(lvl, []).extend(tools)
+        for lvl in (policy.AUTO, policy.NOTIFY, policy.REVIEW):
+            if groups.get(lvl):
+                label = {
+                    policy.AUTO: "run without asking:",
+                    policy.NOTIFY: "run, then tell you:",
+                    policy.REVIEW: "ask first:",
+                }[lvl]
+                lines += _tool_list(label, groups[lvl], p)
+        if not (conn.reads or conn.changes):
+            lines.append("      no tools that a level changes")
+    lines.append("    at every level")
+    if conn.always_asks:
+        lines += _tool_list("always ask (deletes, share links, money):", conn.always_asks, p)
+    for cls, tools in conn.own_class.items():
+        lines += _tool_list(
+            f"keep their own setting, class '{cls}' (make trust-promote CLASS={cls}):", tools, p
+        )
+    if conn.skipped:
+        lines += _tool_list("keep asking (named like a change, filed as a read):", conn.skipped, p)
+    lines += textwrap.wrap(
+        "a send to someone not on your known-recipients list asks; and once a turn has "
+        "read untrusted content (an email, a shared file), any change after it asks "
+        "first and says why.",
+        width=92,
+        initial_indent="      ",
+        subsequent_indent="      ",
+    )
+    return lines
+
+
 def effect(conn: Connector, level: str) -> str:
     reads, changes = PRESETS[level]
     parts = []
@@ -218,11 +269,16 @@ def run(
             for line in summary(conn):
                 out(line)
             now = current.get(conn.display, "strict")
-            answer = ask(
-                f"  trust level? [s]trict (ask for everything) / [b]alanced / [r]elaxed  "
-                f"(Enter = keep {now}): "
-            )
-            key = answer.strip().lower()[:1]
+            while True:
+                answer = ask(
+                    f"  trust level? [s]trict (ask for everything) / [b]alanced / [r]elaxed"
+                    f" / ? for details  (Enter = keep {now}): "
+                )
+                key = answer.strip().lower()[:1]
+                if key not in _HELP:
+                    break
+                for line in details(conn):
+                    out(line)
             if key in _KEYS and (_KEYS[key] != now or conn.display in current):
                 choices[conn.display] = _KEYS[key]
             elif key and key not in _KEYS:
