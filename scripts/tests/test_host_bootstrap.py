@@ -600,3 +600,442 @@ class TestPausesNameTheCheckout(unittest.TestCase):
         for first in ("    make auth\n", "    make prime-consent\n"):
             at = text.index(first)
             self.assertIn("cd $(checkout_display)", text[at - 80 : at], first)
+
+
+def one_line_function(name: str) -> str:
+    """A one-line install.sh function such as `fail()`, which `shell_function` can't cut."""
+    match = re.search(rf"^{name}\(\) +\{{.*\}}$", INSTALL_SH.read_text(), re.MULTILINE)
+    if match is None:
+        raise AssertionError(f"install.sh defines no {name}()")
+    return match.group(0) + "\n"
+
+
+def lifted(*names: str) -> str:
+    """`say`, `fail` and the named install.sh functions, ready to run."""
+    helpers = one_line_function("say") + one_line_function("fail")
+    return helpers + "".join(shell_function(n) for n in names)
+
+
+def run_bash(
+    script: str, env: dict[str, str], *, no_tty: bool = False
+) -> subprocess.CompletedProcess:
+    """Run a lifted script and return the result, whatever the exit. `no_tty` starts it in
+    a new session, which has no controlling terminal, so /dev/tty cannot be opened."""
+    bash = shutil.which("bash")
+    assert bash is not None
+    return subprocess.run(
+        [bash, "-c", script],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        start_new_session=no_tty,
+    )
+
+
+# Stand-ins for every command the uninstall would run against the real system. Each
+# records its call in $LOG, so a test can assert on what was run and in what order.
+# `pgrep` reports processes while $PROCS_LEFT (a counter file) is above zero, and each
+# SIGTERM/SIGKILL that "lands" is modelled by $TERM_WORKS / $KILL_WORKS.
+UNINSTALL_STUBS = r"""
+log() { printf '%s\n' "$*" >>"$LOG"; }
+as_account() { log "as_account $*"; }
+loginctl() { log "loginctl $*"; }
+userdel() { log "userdel $*"; }
+sleep() { :; }
+procs() { cat "$PROCS_LEFT"; }
+pgrep() { log "pgrep $*"; [ "$(procs)" -gt 0 ] && { echo $(($(procs) - 1)) >"$PROCS_LEFT"; return 0; }; return 1; }
+pkill() {
+  log "pkill $*"
+  case "$1" in
+    -TERM) [ "${TERM_WORKS:-1}" = 1 ] && echo 0 >"$PROCS_LEFT" ;;
+    -KILL) [ "${KILL_WORKS:-1}" = 1 ] && echo 0 >"$PROCS_LEFT" ;;
+  esac
+  return 0
+}
+"""
+
+
+class TestUninstallWaitsForTheAccountsProcesses(unittest.TestCase):
+    """Issue #48. By hand, `userdel -r` refused because the account's processes had not
+    exited yet (pkill signals, it does not wait); `pkill -w` does not exist everywhere; and
+    an open `sudo -u buzai -i` shell ignores SIGTERM, so an unbounded wait loop hung with
+    no output. The stop sequence waits by polling, and every wait is bounded."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(self._tmp.name)
+        self.log, self.procs = tmp / "log", tmp / "procs"
+        self.env = {"PATH": "/usr/bin:/bin", "LOG": str(self.log), "PROCS_LEFT": str(self.procs)}
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def calls(self) -> list[str]:
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def pgrep_polls(self) -> int:
+        return sum(1 for c in self.calls() if c.startswith("pgrep"))
+
+    def wait(self, still_running: int, seconds: int) -> int:
+        """Run `wait_for_no_processes` while pgrep finds processes for `still_running` polls."""
+        self.procs.write_text(f"{still_running}\n")
+        script = lifted("wait_for_no_processes") + UNINSTALL_STUBS
+        script += f"wait_for_no_processes buzai {seconds}\n"
+        return run_bash(script, self.env).returncode
+
+    def stop(self, *, term_works: bool, kill_works: bool = True) -> subprocess.CompletedProcess:
+        self.procs.write_text("1000\n")  # processes until a signal "lands"
+        env = {**self.env, "TERM_WORKS": str(int(term_works)), "KILL_WORKS": str(int(kill_works))}
+        script = lifted("wait_for_no_processes", "stop_account") + UNINSTALL_STUBS
+        script += "stop_account buzai 999999\necho stopped\n"
+        return run_bash(script, env)
+
+    def test_the_wait_returns_once_nothing_is_left(self):
+        self.assertEqual(self.wait(still_running=3, seconds=5), 0)
+        self.assertEqual(self.pgrep_polls(), 4)
+
+    def test_the_wait_is_bounded(self):
+        self.assertNotEqual(self.wait(still_running=1000, seconds=5), 0)
+        self.assertLessEqual(self.pgrep_polls(), 7)
+
+    def test_sigterm_that_works_needs_no_sigkill(self):
+        run = self.stop(term_works=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("pkill -TERM -u buzai", self.calls())
+        self.assertNotIn("pkill -KILL -u buzai", self.calls())
+        self.assertIn("processes: none left", run.stdout)
+
+    def test_a_shell_that_ignores_sigterm_gets_sigkill(self):
+        run = self.stop(term_works=False)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        calls = self.calls()
+        self.assertLess(calls.index("pkill -TERM -u buzai"), calls.index("pkill -KILL -u buzai"))
+        self.assertIn("sending SIGKILL", run.stdout)
+        self.assertIn("stopped", run.stdout)
+
+    def test_processes_that_never_clear_stop_it_with_a_clear_error(self):
+        run = self.stop(term_works=False, kill_works=False)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("still running after SIGKILL", run.stderr)
+        self.assertIn("nothing was removed", run.stderr)
+        self.assertNotIn("stopped", run.stdout)
+
+    def test_linger_and_sessions_go_before_the_signals(self):
+        self.stop(term_works=True)
+        calls = self.calls()
+        term = calls.index("pkill -TERM -u buzai")
+        self.assertLess(calls.index("loginctl disable-linger buzai"), term)
+        self.assertLess(calls.index("loginctl terminate-user buzai"), term)
+
+
+class TestUninstallChecksTheHubStore(unittest.TestCase):
+    """Issue #48. Removing the account deletes a hub store kept in its home. The uninstall
+    refuses while the store holds work its remote does not have, unless told to discard it.
+
+    These run the real check: the hub location comes from `scripts/hub_paths.py` and the
+    durability readers from `scripts/secrets_preflight.py`, through this checkout's venv,
+    found the way the uninstall finds it — from the unit's WorkingDirectory. Only the
+    switch into the account is a stand-in, since it needs root."""
+
+    def setUp(self):
+        if not (REPO_ROOT / ".venv" / "bin" / "python").exists():
+            self.skipTest("no .venv in this checkout (make venv)")
+        if shutil.which("git") is None:
+            self.skipTest("git not installed")
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def git(self, *args: str) -> None:
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+        subprocess.run(
+            ["git", *identity, *args],
+            check=True,
+            capture_output=True,
+            env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"},
+            timeout=30,
+        )
+
+    def unit(self, *, workdir: Path = REPO_ROOT, hubs: str | None = None) -> None:
+        unit = self.home / ".config" / "systemd" / "user" / "claude-remote.service"
+        unit.parent.mkdir(parents=True, exist_ok=True)
+        lines = ["[Service]", f"WorkingDirectory={workdir}"]
+        if hubs is not None:
+            lines.append(f"Environment=BUZAI_HUBS_DIR={hubs}")
+        unit.write_text("\n".join(lines) + "\n")
+
+    def hub(self, where: Path) -> Path:
+        self.git("init", "-q", "-b", "main", str(where))
+        (where / "people.md").write_text("# People\n")
+        self.git("-C", str(where), "add", "-A")
+        self.git("-C", str(where), "commit", "-q", "-m", "seed")
+        return where
+
+    def with_remote(self, hub: Path) -> None:
+        remote = self.tmp / "remote.git"
+        self.git("init", "-q", "--bare", str(remote))
+        self.git("-C", str(hub), "remote", "add", "origin", str(remote))
+        self.git("-C", str(hub), "push", "-q", "origin", "main")
+
+    def check(self) -> subprocess.CompletedProcess:
+        script = lifted("unit_workdir", "hub_unpushed_check")
+        script += 'as_account() { shift; "$@"; }\n'
+        script += f'hub_unpushed_check buzai "{self.home}"\n'
+        return run_bash(script, {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent"})
+
+    def test_no_hub_store_is_nothing_to_lose(self):
+        self.unit()
+        run = self.check()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertIn(f"hub store: {self.home}/hubs", run.stdout)
+
+    def test_a_store_with_no_remote_is_refused(self):
+        self.unit()
+        self.hub(self.home / "hubs")
+        run = self.check()
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("NO remote configured", run.stdout)
+
+    def test_a_fully_pushed_store_passes(self):
+        self.unit()
+        self.with_remote(self.hub(self.home / "hubs"))
+        run = self.check()
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    def test_a_commit_not_on_the_remote_is_refused(self):
+        self.unit()
+        hub = self.hub(self.home / "hubs")
+        self.with_remote(hub)
+        (hub / "people.md").write_text("# People\n- someone\n")
+        self.git("-C", str(hub), "commit", "-q", "-am", "local only")
+        run = self.check()
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("1 commit(s)", run.stdout)
+        self.assertIn("make hub-push", run.stdout)
+
+    def test_uncommitted_hub_content_is_refused(self):
+        self.unit()
+        hub = self.hub(self.home / "hubs")
+        self.with_remote(hub)
+        (hub / "new.md").write_text("# New\n")
+        run = self.check()
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn("uncommitted", run.stdout)
+
+    def test_the_units_hub_override_is_the_store_checked(self):
+        # the override belongs in the unit, so that is where the uninstall reads it
+        elsewhere = self.hub(self.home / "notes")
+        self.unit(hubs="%h/notes")
+        run = self.check()
+        self.assertEqual(run.returncode, 3, run.stdout + run.stderr)
+        self.assertIn(f"hub store: {elsewhere} (from BUZAI_HUBS_DIR)", run.stdout)
+
+    def test_without_a_checkout_to_ask_an_existing_store_cannot_be_checked(self):
+        self.unit(workdir=self.home / "buzai-assistant")
+        (self.home / "hubs").mkdir()
+        run = self.check()
+        self.assertEqual(run.returncode, 2, run.stdout + run.stderr)
+        self.assertIn("cannot check it", run.stdout)
+
+    def verdict(self, rc: int, **extra: str) -> subprocess.CompletedProcess:
+        script = lifted("hub_check_allows_removal") + f"hub_check_allows_removal buzai {rc}\n"
+        return run_bash(script, {"PATH": "/usr/bin:/bin", **extra})
+
+    def test_unpushed_work_stops_the_uninstall(self):
+        run = self.verdict(3)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("not on its remote", run.stderr)
+        self.assertIn("nothing was removed", run.stderr)
+        self.assertIn("make hub-push", run.stderr)
+        self.assertIn("BUZAI_UNINSTALL_DISCARD_HUBS=1", run.stderr)
+
+    def test_a_store_that_could_not_be_checked_stops_it_too(self):
+        run = self.verdict(2)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("could not be checked", run.stderr)
+
+    def test_the_override_lets_it_proceed_and_says_so(self):
+        for rc in (2, 3):
+            run = self.verdict(rc, BUZAI_UNINSTALL_DISCARD_HUBS="1")
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn("removing anyway", run.stdout)
+
+    def test_a_clean_store_passes_quietly(self):
+        run = self.verdict(0)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout, "")
+
+
+class TestUninstallAsksFirst(unittest.TestCase):
+    """The script usually arrives on a pipe, so it cannot read an answer from stdin. With
+    no terminal and no BUZAI_UNINSTALL_YES=1, nobody can confirm, so it refuses."""
+
+    def confirm(self, **extra: str) -> subprocess.CompletedProcess:
+        script = lifted("confirm_uninstall") + "confirm_uninstall buzai /home/buzai\necho go\n"
+        return run_bash(script, {"PATH": "/usr/bin:/bin", **extra}, no_tty=True)
+
+    def test_it_names_what_it_removes(self):
+        out = self.confirm(BUZAI_UNINSTALL_YES="1").stdout
+        self.assertIn("removes the account 'buzai'", out)
+        self.assertIn("/home/buzai", out)
+        self.assertIn("claude-remote", out)
+        self.assertIn("linger", out)
+        self.assertIn("Nothing is removed from any remote", out)
+
+    def test_with_no_terminal_and_no_yes_it_refuses(self):
+        run = self.confirm()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("no terminal to confirm on", run.stderr)
+        self.assertIn("BUZAI_UNINSTALL_YES=1", run.stderr)
+        self.assertNotIn("go", run.stdout)
+
+    def test_yes_skips_the_question(self):
+        run = self.confirm(BUZAI_UNINSTALL_YES="1")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertTrue(run.stdout.endswith("go\n"))
+
+
+class TestUninstallRefusesTheWrongAccount(unittest.TestCase):
+    """A home removal cannot be undone, and BUZAI_USER is one typo from the owner's own
+    account. `id` is a stand-in reporting the account's uid and groups."""
+
+    def refuses(self, uid: str, groups: str, **extra: str) -> subprocess.CompletedProcess:
+        stub = f'id() {{ case "$1" in -u) echo {uid} ;; -nG) echo "{groups}" ;; esac; }}\n'
+        script = lifted("uninstall_refuses_account") + stub + "uninstall_refuses_account buzai\n"
+        return run_bash(script, {"PATH": "/usr/bin:/bin", **extra})
+
+    def test_a_service_account_is_accepted(self):
+        self.assertEqual(self.refuses("1001", "buzai").returncode, 0)
+
+    def test_root_is_refused(self):
+        self.assertIn("is root", self.refuses("0", "root").stderr)
+
+    def test_the_invoking_admin_is_refused(self):
+        run = self.refuses("1000", "buzai", SUDO_USER="buzai")
+        self.assertIn("running this uninstall", run.stderr)
+
+    def test_an_admin_group_member_is_refused(self):
+        run = self.refuses("1000", "buzai adm sudo")
+        self.assertIn("admin group", run.stderr)
+
+
+class TestUninstallRunsInOrder(unittest.TestCase):
+    """The whole phase with every system command stood in for: what runs, and that a
+    refusal stops it before anything is touched. The account name and uid are ones no
+    host has, so the real linger and runtime-dir checks find nothing of theirs."""
+
+    USER = "svc-uninstall-test"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(self._tmp.name)
+        self.home = tmp / "home"
+        self.home.mkdir()
+        self.log, self.procs, self.gone = tmp / "log", tmp / "procs", tmp / "gone"
+        self.procs.write_text("0\n")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def uninstall(self, hub_rc: int, **extra: str) -> subprocess.CompletedProcess:
+        # getent knows the account until userdel runs; userdel removes the home
+        stubs = UNINSTALL_STUBS + (
+            'id() { case "$1" in -u) echo 999999 ;; -nG) echo "$2" ;; esac; }\n'
+            f'getent() {{ [ "$1" = passwd ] && [ ! -e "{self.gone}" ] '
+            f'&& echo "$2:x:999999:999999::{self.home}:/bin/bash"; }}\n'
+            f'hub_unpushed_check() {{ log "hub_unpushed_check $*"; return {hub_rc}; }}\n'
+            f'userdel() {{ log "userdel $*"; rm -rf "{self.home}"; touch "{self.gone}"; }}\n'
+        )
+        script = (
+            lifted(
+                "hub_check_allows_removal",
+                "confirm_uninstall",
+                "wait_for_no_processes",
+                "stop_account",
+                "verify_removed",
+                "uninstall_phase",
+            )
+            + stubs
+            + f"uninstall_phase {self.USER}\n"
+        )
+        env = {
+            "PATH": "/usr/bin:/bin",
+            "LOG": str(self.log),
+            "PROCS_LEFT": str(self.procs),
+            "BUZAI_UNINSTALL_YES": "1",
+            **extra,
+        }
+        return run_bash(script, env, no_tty=True)
+
+    def calls(self) -> list[str]:
+        lines = self.log.read_text().splitlines() if self.log.exists() else []
+        return [" ".join(line.split()[:2]) for line in lines]
+
+    def test_a_clean_install_is_removed_and_verified(self):
+        run = self.uninstall(0)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        calls = self.calls()
+        self.assertLess(
+            calls.index("hub_unpushed_check " + self.USER), calls.index("loginctl disable-linger")
+        )
+        self.assertLess(calls.index("pkill -TERM"), calls.index("userdel -r"))
+        self.assertIn("verified: no account, group, home, linger or runtime dir", run.stdout)
+        self.assertIn("claude.ai/code until you remove them there", run.stdout)
+        self.assertFalse(self.home.exists())
+
+    def test_unpushed_hub_work_stops_it_before_anything_is_touched(self):
+        run = self.uninstall(3)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(self.calls(), ["hub_unpushed_check " + self.USER])
+        self.assertTrue(self.home.exists())
+
+    def test_with_no_terminal_and_no_yes_nothing_is_touched(self):
+        run = self.uninstall(0, BUZAI_UNINSTALL_YES="")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(self.calls(), ["hub_unpushed_check " + self.USER])
+        self.assertTrue(self.home.exists())
+
+    def test_what_is_left_behind_is_named(self):
+        script = (
+            lifted("verify_removed")
+            + "getent() { return 2; }\nsleep() { :; }\n"
+            + f'verify_removed {self.USER} 999999 "{self.home}"\n'
+        )
+        run = run_bash(script, {"PATH": "/usr/bin:/bin"})
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn(f"the home {self.home}", run.stderr)
+
+    def test_the_entry_point_needs_root_and_make_uses_one_sudo(self):
+        text = INSTALL_SH.read_text()
+        entry = text[text.index("  --uninstall)") :]
+        entry = entry[: entry.index(";;")]
+        self.assertIn('[ "$(id -u)" -eq 0 ]', entry)
+        self.assertIn("sudo bash -s -- --uninstall", entry)
+        makefile = (REPO_ROOT / "Makefile").read_text()
+        recipe = makefile[makefile.index("\nuninstall:") : makefile.index("\nsetup:")]
+        self.assertEqual(recipe.count("sudo "), 1, recipe)
+        self.assertIn("install.sh --uninstall", recipe)
+
+
+class TestTheDocsSayHowToRemoveAnInstall(unittest.TestCase):
+    def section(self) -> str:
+        doc = HOST_BOOTSTRAP.read_text()
+        start = doc.index("## Removing an install")
+        end = doc.find("\n## ", start + 1)
+        return doc[start : end if end != -1 else len(doc)]
+
+    def test_it_gives_both_commands_and_the_overrides(self):
+        section = self.section()
+        self.assertIn("sudo bash -s -- --uninstall", section)
+        self.assertIn("make uninstall", section)
+        self.assertIn("BUZAI_UNINSTALL_YES=1", section)
+        self.assertIn("BUZAI_UNINSTALL_DISCARD_HUBS=1", section)
+
+    def test_it_says_remote_control_environments_stay_listed(self):
+        self.assertIn("claude.ai/code", self.section())

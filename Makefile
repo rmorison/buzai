@@ -30,7 +30,7 @@ UNIT    := $(SYSTEMD_USER)/claude-remote.service
 
 # `audit` MUST be .PHONY — a live workspace has an `audit/` directory, and without this
 # Make would treat the target as a satisfied file and skip the recipe.
-.PHONY: help bootstrap setup claude-install venv test trust-install trust-check hub-init \
+.PHONY: help bootstrap uninstall setup claude-install venv test trust-install trust-check hub-init \
         hub-remote-check hub-push hub-review liveness audit doctor smoke env-url auth \
         prime-consent service-install service-start service-stop service-restart \
         service-status lint dev
@@ -43,6 +43,15 @@ help: ## Show this help
 
 bootstrap: ## Host bootstrap (root phase of install.sh): create service user, linger, XDG wiring — needs sudo
 	sudo $(if $(BUZAI_COPY_SSH_KEYS),BUZAI_COPY_SSH_KEYS=$(BUZAI_COPY_SSH_KEYS)) BUZAI_USER=$(or $(BUZAI_USER),buzai) bash install.sh
+
+# One sudo for the whole removal: sudo-rs asks for the password again for each `sudo` on
+# a command line, so a cleanup written as several prompts repeatedly. Only the variables
+# that were set are passed on.
+uninstall: ## Remove the service account, its home and its service (asks first) — needs sudo
+	sudo BUZAI_USER=$(or $(BUZAI_USER),buzai) \
+	  $(if $(BUZAI_UNINSTALL_YES),BUZAI_UNINSTALL_YES=$(BUZAI_UNINSTALL_YES)) \
+	  $(if $(BUZAI_UNINSTALL_DISCARD_HUBS),BUZAI_UNINSTALL_DISCARD_HUBS=$(BUZAI_UNINSTALL_DISCARD_HUBS)) \
+	  bash install.sh --uninstall
 
 setup: ## Drive the whole setup; probes skip done steps, pauses only at the 3 manual ones (re-run to resume)
 	bash install.sh --setup
