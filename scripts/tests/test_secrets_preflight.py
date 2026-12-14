@@ -1014,6 +1014,7 @@ class AssessCompositionCase(unittest.TestCase):
             "env_dir": self.env_dir,
             "scaffold_dir": self.hubs,
             "hub_key": self.hub_key,
+            "sudo_probe": lambda: False,
         }
         seams.update(overrides)
         return seams
@@ -1925,6 +1926,72 @@ class TestUntrackedFilesWarning(AssessCompositionCase):
         code, _, err = self.run_main(runner=runner)
         self.assertEqual(code, 0, err)
         self.assertIn("RuntimeError", err)
+
+
+class TestContainment(AssessCompositionCase):
+    """#64: passwordless sudo blocks start; readable credential files warn."""
+
+    def test_passwordless_sudo_blocks_start(self):
+        """PLANT: the probe seam reports passwordless sudo."""
+        findings = self.findings(sudo_probe=lambda: True)
+        self.assertEqual(len(findings.fatal), 1, findings.fatal)
+        self.assertIn("passwordless sudo", findings.fatal[0])
+        code, _, err = self.run_main(sudo_probe=lambda: True)
+        self.assertEqual(code, 1)
+        self.assertIn("secrets-preflight FAIL: this account has passwordless sudo", err)
+
+    def plant(self, rel, mode=0o600):
+        path = self.home / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("secret")
+        os.chmod(path, mode)
+        return path
+
+    def test_readable_credentials_warn_and_never_block_start(self):
+        self.plant(".config/gcloud/application_default_credentials.json")
+        self.plant("org/.secrets/my-service-account-1234.json")
+        self.plant(".ssh/id_ed25519")
+        self.plant(".config/rclone/rclone.conf")
+        findings = self.findings()
+        self.assertEqual(findings.fatal, ())
+        reach = [w for w in findings.warnings if "credential file(s)" in w]
+        self.assertEqual(len(reach), 1, findings.warnings)
+        for shown in (
+            "~/.config/gcloud/application_default_credentials.json",
+            "~/org/.secrets/my-service-account-1234.json",
+            "~/.ssh/id_ed25519",
+            "~/.config/rclone/rclone.conf",
+        ):
+            self.assertIn(shown, reach[0])
+        code, _, err = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("CREDENTIAL-BROKER", err)
+
+    def test_what_the_deployment_needs_is_not_flagged(self):
+        (self.secrets / "sheets.env").write_text("TOKEN=x\n")
+        os.chmod(self.secrets / "sheets.env", 0o600)
+        self.hub_key.write_text("key")
+        os.chmod(self.hub_key, 0o600)
+        self.plant(".ssh/id_ed25519.pub")
+        self.plant("notes/app.env.example")
+        self.plant(".claude/other-credentials.json")
+        self.plant(".cache/tool/token.json")
+        unreadable = self.plant("locked/client_secret.json", mode=0o000)
+        try:
+            findings = self.findings()
+        finally:
+            os.chmod(unreadable, 0o600)
+        self.assertFalse(
+            [w for w in findings.warnings if "credential file(s)" in w], findings.warnings
+        )
+
+    def test_a_scan_that_fails_degrades_to_a_warning(self):
+        with mock.patch(
+            "scripts.secrets_preflight.readable_credentials", side_effect=OSError("boom")
+        ):
+            findings = self.findings()
+        self.assertEqual(findings.fatal, ())
+        self.assertTrue(any("couldn't scan" in w for w in findings.warnings))
 
 
 if __name__ == "__main__":

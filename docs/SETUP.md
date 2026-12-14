@@ -240,6 +240,11 @@ Other examples an adopter might add the same way: an **IMAP/SMTP** mailbox serve
 any stdio/HTTP MCP server you trust. Manage with `claude mcp list`, `claude mcp get
 sheets`, `claude mcp remove sheets`.
 
+**A direct API credential belongs behind a broker.** A token the service account can
+read is usable from Bash, past the trust gate. Put it with a separate Unix user, reached
+through a small MCP server over an ssh forced command: docs/CREDENTIAL-BROKER.md has the
+steps and a template server.
+
 **Classify it for the trust gate.** Until you do, every call to it asks. `make
 trust-classify SERVER=sheets` lists its tools and asks which ones read, which change things
 others can see, and which send (docs/TUNING.md).

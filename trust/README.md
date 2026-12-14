@@ -117,7 +117,10 @@ class). It is mapped to zero legs so it stays usable (defaults to `review` → a
 vanilla Claude Code), but **the gate does not meaningfully constrain Bash**. Real
 containment is structural — the dedicated unprivileged user, OS/network-egress limits,
 or sandboxing/disabling Bash in a trust-sensitive config — and is a **deferred design
-pass**. Do not rely on the gate to stop Bash-based exfiltration.
+pass**. Do not rely on the gate to stop Bash-based exfiltration. Keep credentials out of Bash's reach instead:
+docs/CREDENTIAL-BROKER.md puts each one behind its own Unix user and a named MCP tool,
+and the service preflight refuses passwordless sudo and lists credential files the service
+account can read.
 
 **Deferred (paired with multi-source provenance): protected-config edit authority.**
 Because local writes carry no legs by themselves, `can_edit_protected` now follows R8
