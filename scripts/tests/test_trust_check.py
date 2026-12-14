@@ -89,16 +89,19 @@ class TestCheck(unittest.TestCase):
             self.assertEqual(check(DEFAULT_CONFIG_DIR, PASS), 0)
 
     def test_failing_self_test_propagates(self):
-        with redirect_stdout(io.StringIO()):
+        # the FAIL line is expected; captured so a passing run does not print it
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
             self.assertEqual(check(DEFAULT_CONFIG_DIR, FAIL), 1)
+        self.assertIn("gate self-test failed", err.getvalue())
 
     def test_malformed_config_fails_before_self_test(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "tiers.toml").write_text("= nope")
             # self-test runner that would explode if called — proves we fail first
             boom = lambda: (_ for _ in ()).throw(AssertionError("self-test must not run"))  # noqa: E731
-            with redirect_stdout(io.StringIO()):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(check(d, boom), 1)
+            self.assertIn("tiers.toml: invalid TOML", err.getvalue())
 
     def test_single_rule_table_fails_cleanly(self):
         # valid TOML but `[rule]` (a table) not `[[rule]]` (a table array) -> clean exit 1,
@@ -106,8 +109,9 @@ class TestCheck(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "connector-legs.toml").write_text('[rule]\nmatch = "mcp__x__*"\nlegs = []\n')
             boom = lambda: (_ for _ in ()).throw(AssertionError("self-test must not run"))  # noqa: E731
-            with redirect_stdout(io.StringIO()):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(check(d, boom), 1)
+            self.assertIn("must be a table array", err.getvalue())
 
 
 class TestNormalizeServer(unittest.TestCase):
