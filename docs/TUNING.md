@@ -15,8 +15,9 @@ cd ~/buzai-assistant
 make trust-levels
 ```
 
-For each connector with a preset (Gmail, Google Calendar, Google Drive, Todoist, Dropbox,
-Xero), it lists what the tools do and asks for a level:
+For each connector with a preset (Gmail, Google Calendar, Google Drive, Google Docs, Sheets
+and Slides, Slack, Todoist, Dropbox, Xero, Claude Docs), plus any local server you've
+classified with `make trust-classify`, it lists what the tools do and asks for a level:
 
 - **strict** — everything asks. The shipped default.
 - **balanced** — reads run without asking. Changes others can see (creating events,
@@ -165,8 +166,8 @@ The gate only reasons correctly about a connector if it knows what that connecto
 **touch**. `trust/config/connector-legs.toml` maps each tool to its trifecta "legs"
 (`private_read`, `untrusted_content`, `external_send`). It ships:
 
-- **Active** presets for the common managed connectors (Gmail, Calendar, Drive, Todoist,
-  Dropbox, Xero), with their real tool names. Each carries a `read_tools` list: the tools
+- **Active** presets for the common managed connectors (Gmail, Calendar, Drive, Docs,
+  Sheets, Slides, Slack, Todoist, Dropbox, Xero, Claude Docs), with their real tool names. Each carries a `read_tools` list: the tools
   known to change nothing. The gate ignores it; `make trust-levels` uses it to name the
   reads it promotes, and a tool not on it keeps asking.
 - **Commented** presets for ~13 directory connectors (Slack, Notion, GitHub, …). To enable

@@ -151,7 +151,8 @@ prints the command. See `docs/TUNING.md`.
 `connector-legs.toml` ships a catalog of conservative classifications for widely-used
 connectors. Two tiers:
 
-- **Active (managed):** Gmail, Google Calendar, Google Drive, Todoist, Dropbox ship
+- **Active (managed):** Gmail, Google Calendar, Google Drive, Google Docs, Sheets and
+  Slides, Slack, Todoist, Dropbox, Xero and Claude Docs ship
   with **live-confirmed** `mcp__claude_ai_<Server>__*` names and are enforced as-is.
 - **Commented (directory):** Slack, Discord, Calendly, Asana, ClickUp, monday.com,
   GitHub, GitLab, Linear, Atlassian, Sentry, Notion, Figma ship **commented out** with
