@@ -13,6 +13,8 @@ list; a "change" is a tool with an explicit external_send rule. The legs cannot 
 private write from a send to others — every mutation of shared state is external_send
 by the catalog's own rubric — so relaxed stops at notify rather than auto for those.
 
+Local MCP servers appear here once `make trust-classify` has classified them.
+
 Managed connectors live on the claude.ai account, so which ones are connected cannot be
 read from disk. The loop offers every connector that has a preset and lets the owner
 pick, skip with Enter, or keep what was chosen before. Always-gate tools (deletes, share
@@ -43,7 +45,7 @@ from scripts.trust_promote import (  # noqa: E402
     looks_like_a_change,
     write_change,
 )
-from trust import policy  # noqa: E402
+from trust import classify, policy  # noqa: E402
 from trust.config_loader import DEFAULT_CONFIG_DIR, LOCAL_MARK, load_config  # noqa: E402
 
 MANAGED_PREFIX = "mcp__claude_ai_"
@@ -87,11 +89,21 @@ def connectors(cfg: Configs) -> list[Connector]:
     out: list[Connector] = []
     for rule in rules:
         match = rule.get("match", "")
-        if rule.get(LOCAL_MARK) or not (match.startswith(MANAGED_PREFIX) and match.endswith("__*")):
-            continue  # a preset is a shipped wildcard rule; local rules only add to it
+        if not match.startswith("mcp__") or not match.endswith("__*"):
+            continue
+        managed = match.startswith(MANAGED_PREFIX)
+        # A preset is a shipped claude.ai wildcard rule, or a local server's wildcard rule
+        # with a read_tools list (what make trust-classify writes). A local rule over a
+        # claude.ai connector only adds legs to its preset; it isn't one itself.
+        if managed == bool(rule.get(LOCAL_MARK)) or (not managed and "read_tools" not in rule):
+            continue
         prefix = match[:-1]
-        token = prefix[len(MANAGED_PREFIX) : -2]
-        conn = Connector(token.replace("_", " "), token.lower(), prefix)
+        if managed:
+            token = prefix[len(MANAGED_PREFIX) : -2]
+            conn = Connector(token.replace("_", " "), token.lower(), prefix)
+        else:
+            token = prefix[len("mcp__") : -2]
+            conn = Connector(token, token.lower().replace("-", "_"), prefix)
         names = [prefix + t for t in rule.get("read_tools", []) or []]
         names += [
             r["match"]
@@ -100,7 +112,9 @@ def connectors(cfg: Configs) -> list[Connector]:
         ]
         for tool in dict.fromkeys(names):
             cls = cfg.class_of(tool)
-            if cls in cfg.always_gate:
+            if cls in cfg.always_gate or any(
+                v is True for v in classify.rule_values(tool, cfg.legs, "always_ask")
+            ):
                 conn.always_asks.append(tool)
             elif cls not in (tool, conn.read_class, conn.change_class):
                 conn.own_class.setdefault(cls, []).append(tool)

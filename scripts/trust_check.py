@@ -98,8 +98,9 @@ def normalize_server(name: str) -> str:
 
     'claude.ai Gmail' -> 'mcp__claude_ai_Gmail__'; 'context7' -> 'mcp__context7__';
     'plugin:playwright:playwright' -> 'mcp__plugin_playwright_playwright__'.
-    Every non-alphanumeric character becomes '_' (matches observed live tool names)."""
-    return "mcp__" + re.sub(r"[^A-Za-z0-9]", "_", name.strip()) + "__"
+    'slack-bot' -> 'mcp__slack-bot__'. Every character other than a letter, digit, '_'
+    or '-' becomes '_' (matches observed live tool names)."""
+    return "mcp__" + re.sub(r"[^A-Za-z0-9_-]", "_", name.strip()) + "__"
 
 
 def parse_mcp_list(text: str) -> list[str]:
