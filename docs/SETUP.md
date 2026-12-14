@@ -346,8 +346,11 @@ unit needs **no** `EnvironmentFile` — leave those lines commented (their defau
 ```bash
 make service-install      # installs the --user unit for THIS checkout (NAME= / WORKDIR= override)
 make service-start        # systemctl --user enable --now  (start now AND on boot)
-loginctl enable-linger "$USER"   # keep running without an active login (may need sudo)
 ```
+
+Linger, which keeps the service running without an active login, is enabled by the
+host bootstrap ([HOST-BOOTSTRAP.md](HOST-BOOTSTRAP.md)). It needs root, so the service
+account cannot enable it itself.
 
 It runs the **long-lived** remote-control server (sessions attach on demand; not
 `--spawn session`, which swallows prompts during respawn), restarts on crash, and logs

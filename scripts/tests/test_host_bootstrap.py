@@ -357,6 +357,12 @@ class TestSetupNoticesAUnitServingAnotherCheckout(unittest.TestCase):
         self.assertIn("make service-install", step)
         self.assertIn(MIGRATION, step)
 
+    def test_setup_silences_service_installs_reminder(self):
+        # issue #45: setup checked the consent at step 7 and starts the service next
+        text = INSTALL_SH.read_text()
+        step = text[text.index('step "8/9') : text.index('step "9/9')]
+        self.assertIn("make service-install FROM_SETUP=1", step)
+
 
 def say_function() -> str:
     """install.sh's one-line `say()`, which `shell_function` (multi-line bodies) can't cut."""

@@ -110,8 +110,15 @@ ifeq ($(notdir $(WORKDIR)),buzai)
 	@echo "  by its directory name, so it looks the same as a dev checkout of the repo on this host."
 	@echo "  See docs/SETUP.md, 'Moving an existing install to ~/buzai-assistant'."
 endif
+# `make setup` passes FROM_SETUP=1: it has already checked the consent and starts the
+# service next, so the reminder would read as a task left over. Linger is not mentioned:
+# the root-phase bootstrap enables it, and `loginctl enable-linger` needs root, which
+# the service account does not have.
+ifeq ($(FROM_SETUP),)
 	@echo "Remote Control needs a one-time 'make prime-consent' (the #1 trap) done BEFORE"
-	@echo "'make service-start' — do it now if you haven't. Then: make service-start  +  loginctl enable-linger $$USER"
+	@echo "'make service-start' — do it now if you haven't. Then: make service-start"
+	@echo "(Linger, which keeps the service running after you log out, is enabled by the host bootstrap.)"
+endif
 
 service-start: ## Enable + start the service now and on boot
 	systemctl --user enable --now claude-remote
