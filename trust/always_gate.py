@@ -41,7 +41,16 @@ def is_always_gated(
     if action_class_name in send_classes or has_external_send:
         fields = ag_config.get("recipient_fields", ["to", "recipient", "recipients"])
         known = known_recipients(kr_config)
-        for recip in _extract_recipients(tool_input or {}, fields):
+        recipients = _extract_recipients(tool_input or {}, fields)
+        for recip in recipients:
             if recip not in known:
                 return True, f"always-gate: send to new recipient '{recip}' requires approval"
+        # A recipient-gated send that names no recipient still goes to someone the gate
+        # can't see: a saved draft sent by id, or a reply to the original sender. It
+        # can't be checked against the known list, so it asks.
+        if not recipients and action_class_name in send_classes:
+            return True, (
+                f"always-gate: '{action_class_name}' with no visible recipient "
+                "(a saved draft or a reply) requires approval"
+            )
     return False, None

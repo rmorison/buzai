@@ -122,7 +122,7 @@ class TestProposals(ReviewTest):
 
     def test_unclassified_and_misclassified_tools_are_explained_not_proposed(self):
         lines = [entry("mcp__nobody__thing")] * 4 + [
-            entry("mcp__claude_ai_Gmail__send_message")
+            entry("mcp__claude_ai_Gmail__create_draft")
         ] * 4
         proposals, notes = self.review(lines)
         self.assertEqual(proposals, [])

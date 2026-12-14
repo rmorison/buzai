@@ -27,6 +27,11 @@ Xero), it lists what the tools do and asks for a level:
   Recipients in any other field (event attendees, for example) are not checked, so
   pick balanced for a connector where that matters.
 
+Gmail's `send_message`, `reply` and `forward` are left out of every level: they belong to
+the `send_email` class, which also asks for a send whose recipients the call doesn't name
+(sending a saved draft, a plain reply). To let mail to known recipients go without
+asking, promote that class on its own: `make trust-promote CLASS=send_email LEVEL=notify`.
+
 Press Enter to keep a connector's current level; skip the ones you haven't connected.
 It shows the level you chose last time, and you can re-run it whenever you like. `make
 setup` offers it once, as an optional step after the connectors pause; skipping leaves
@@ -74,7 +79,8 @@ refuses, whatever the command line says:
 - a level other than `auto`, `notify` or `review`;
 - a tool with no classification in `connector-legs.toml` (the gate keeps asking for those
   anyway);
-- a tool classified as a read whose name says it changes something (`send_message`): fix
+- a tool classified as a read whose name says it changes something (a `send_…` tool caught by
+  a connector's read wildcard): fix
   its classification first.
 
 `trust-demote` only tightens (to `review` by default, or `notify`), and needs no
@@ -180,7 +186,9 @@ promoted away — that's the point. Add your own irreversible operations here.
 A send to a **new** recipient always asks (so injected content can't quietly reach a new
 address). Once you've confirmed a recipient is safe, add them to
 `trust/config/known-recipients.local.toml` and sends to them stop tripping the
-new-recipient gate:
+new-recipient gate. A recipient-gated send that names no recipient at all (a Gmail draft
+sent by id, or a reply that goes to the original sender) always asks, because there is
+nobody to check against the list:
 
 ```toml
 recipients = ["teammate@example.com", "myself@example.com"]

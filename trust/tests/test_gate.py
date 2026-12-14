@@ -564,3 +564,92 @@ class TestOwnerTuningDoesNotFailTheSelfTest(GateTestBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestManagedConnectorSends(GateTestBase):
+    """#55: managed Gmail sends carry the external-send leg and the recipient gate,
+    and destructive Gmail/Drive/Todoist ops are hard-gated. Before this, every one of
+    them fell to its connector's read wildcard: private_read, no send leg."""
+
+    GMAIL_READ = "mcp__claude_ai_Gmail__search_threads"
+    SENDS = (
+        "mcp__claude_ai_Gmail__send_message",
+        "mcp__claude_ai_Gmail__reply",
+        "mcp__claude_ai_Gmail__forward",
+    )
+    KNOWN = 'recipients = ["friend@example.com"]\n'
+
+    def test_send_after_untrusted_read_completes_the_trifecta(self):
+        # A known recipient gets past the new-recipient check, so the Rule of Two is
+        # what stops the send: a non-owner task that read an inbox can't then send.
+        self.set_provenance({"kind": "unknown", "turn_id": 1})
+        cfg = self.cfg(self.fixture_config(known=self.KNOWN))
+        for i, tool in enumerate(self.SENDS):
+            session = f"tri{i}"
+            self.run_call(cfg, session, self.GMAIL_READ)
+            res = self.run_call(
+                cfg, session, tool, {"to": ["friend@example.com"], "messageId": "m"}
+            )
+            self.assertEqual(res.decision, Decision.DENY, tool)
+            self.assertIn("three trifecta legs", res.reason)
+
+    def test_send_to_new_recipient_asks_even_when_promoted(self):
+        policy = (
+            "[classes_of]\n"
+            + "".join(f'"{t}" = "send_email"\n' for t in self.SENDS)
+            + '\n[classes]\nsend_email = "auto"\n'
+        )
+        self.set_provenance({"kind": "owner", "turn_id": 1})
+        cfg = self.cfg(self.fixture_config(policy_overrides=policy, known=self.KNOWN))
+        for i, tool in enumerate(self.SENDS):
+            res = self.run_call(cfg, f"new{i}", tool, {"to": ["stranger@example.com"]})
+            self.assertEqual(res.decision, Decision.ASK, tool)
+            self.assertIn("stranger@example.com", res.reason)
+
+    def test_send_with_no_visible_recipient_asks_even_when_promoted(self):
+        # A draft sent by id, or a reply to the sender, names nobody the gate can check.
+        policy = (
+            "[classes_of]\n"
+            + "".join(f'"{t}" = "send_email"\n' for t in self.SENDS)
+            + '\n[classes]\nsend_email = "auto"\n'
+        )
+        self.set_provenance({"kind": "owner", "turn_id": 1})
+        cfg = self.cfg(self.fixture_config(policy_overrides=policy, known=self.KNOWN))
+        for i, (tool, args) in enumerate(
+            [
+                ("mcp__claude_ai_Gmail__send_message", {"draftId": "d1"}),
+                ("mcp__claude_ai_Gmail__reply", {"messageId": "m1", "body": "ok"}),
+            ]
+        ):
+            res = self.run_call(cfg, f"none{i}", tool, args)
+            self.assertEqual(res.decision, Decision.ASK, tool)
+            self.assertIn("no visible recipient", res.reason)
+
+    def test_send_to_known_recipient_follows_promotion(self):
+        policy = (
+            '[classes_of]\n"mcp__claude_ai_Gmail__send_message" = "send_email"\n'
+            '\n[classes]\nsend_email = "auto"\n'
+        )
+        self.set_provenance({"kind": "owner", "turn_id": 1})
+        cfg = self.cfg(self.fixture_config(policy_overrides=policy, known=self.KNOWN))
+        res = self.run_call(
+            cfg, "known", "mcp__claude_ai_Gmail__send_message", {"to": ["friend@example.com"]}
+        )
+        self.assertEqual(res.decision, Decision.ALLOW)
+
+    def test_destructive_ops_are_hard_gated(self):
+        self.set_provenance({"kind": "owner", "turn_id": 1})
+        for i, tool in enumerate(
+            (
+                "mcp__claude_ai_Gmail__trash_message",
+                "mcp__claude_ai_Gmail__trash_thread",
+                "mcp__claude_ai_Gmail__delete_draft",
+                "mcp__claude_ai_Gmail__delete_label",
+                "mcp__claude_ai_Google_Drive__trash_file",
+                "mcp__claude_ai_Google_Drive__share_file",
+                "mcp__claude_ai_Todoist__delete-object",
+            )
+        ):
+            res = self.run_call(self.cfg(), f"hg{i}", tool, {"id": "x"})
+            self.assertEqual(res.decision, Decision.ASK, tool)
+            self.assertIn("always-gate", res.reason, tool)

@@ -32,8 +32,10 @@
 # all-three-legs deny, now a zero-legs ask; either way the wrong name means the
 # connector's real legs are never applied.) Confirm your server names with /mcp.
 
-# Gmail — reads private mail and ingests untrusted message content. The managed
-# connector drafts/labels but has no send tool, so no external-send leg.
+# Gmail — reads private mail and ingests untrusted message content. Drafts, labels and
+# spam marks stay private state via the wildcard. send_message/reply/forward send mail,
+# so they carry the external-send leg and are bound to the recipient-gated `send_email`
+# class in policy.toml; trash/delete ops are bound to the always-gate `delete` class.
 [[rule]]
 match = "mcp__claude_ai_Gmail__*"
 legs = ["private_read"]
@@ -47,6 +49,19 @@ read_tools = [
   "search_threads",
   "download_gmail_attachment",
 ]
+
+# Sends. reply/forward also read the message they answer, hence private_read.
+[[rule]]
+match = "mcp__claude_ai_Gmail__send_message"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Gmail__reply"
+legs = ["private_read", "external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Gmail__forward"
+legs = ["private_read", "external_send"]
 
 # Google Calendar — reads are private AND ingest untrusted content: invite titles,
 # descriptions, and locations are attendee-supplied (a known prompt-injection vector),
@@ -107,6 +122,21 @@ legs = ["private_read", "external_send"]
 [[rule]]
 match = "mcp__claude_ai_Google_Drive__copy_file"
 legs = ["private_read", "external_send"]
+
+# update_file rewrites a (possibly shared) file; share_file grants someone access
+# (also hard-gated as share_link); request_access emails the file's owner.
+# trash_file stays on the wildcard's legs but is hard-gated as `delete` in policy.toml.
+[[rule]]
+match = "mcp__claude_ai_Google_Drive__update_file"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Drive__share_file"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Drive__request_access"
+legs = ["external_send"]
 
 # Todoist — reads are private and ingest untrusted content: shared projects carry
 # collaborator-supplied task titles, comments, and assignments (untrusted inbound),
@@ -175,6 +205,28 @@ legs = ["external_send"]
 match = "mcp__claude_ai_Todoist__project-move"
 legs = ["external_send"]
 
+# Projects, imports and templates can live in a shared workspace; set-user-status is
+# shown to collaborators. delete-object is hard-gated as `delete` in policy.toml.
+[[rule]]
+match = "mcp__claude_ai_Todoist__add-projects"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Todoist__update-projects"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Todoist__import-into-project"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Todoist__update-template"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Todoist__set-user-status"
+legs = ["external_send"]
+
 # Dropbox — reads private files that can carry untrusted content; create/copy/move/
 # restore/file-request/share write or expose content externally → external-send.
 # (delete and create_shared_link are ADDITIONALLY hard-gated — see always-gate.toml
@@ -235,6 +287,52 @@ legs = ["external_send"]
 match = "mcp__claude_ai_DropboxMCP__create_shared_link"
 legs = ["external_send"]
 
+# Paper edits and comments are visible to the doc's collaborators; Sign requests email
+# signers; transform_file writes a new file.
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__paper_create_document"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__paper_apply_markdown"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__paper_edit_content"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__paper_edit_table"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__paper_insert"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__paper_insert_image"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__paper_comment"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__sign_create_signature_request_draft"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__sign_send_signature_request_reminders"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__sign_cancel_signature_request"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_DropboxMCP__transform_file"
+legs = ["external_send"]
+
 # Dropbox (standard managed connector) — same shape as DropboxMCP above: private
 # reads that can carry untrusted content (shared folders, shared-link fetches);
 # mutations write or expose content externally → external-send. No restore_* ops in
@@ -291,6 +389,51 @@ legs = ["external_send"]
 # way (policy.toml [classes_of] → share_link) instead of falling to the read wildcard.
 [[rule]]
 match = "mcp__claude_ai_Dropbox__download_link"
+legs = ["external_send"]
+
+# put_file writes a file; Paper and Sign as for DropboxMCP above.
+[[rule]]
+match = "mcp__claude_ai_Dropbox__put_file"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__paper_create_document"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__paper_apply_markdown"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__paper_edit_content"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__paper_edit_table"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__paper_insert"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__paper_insert_image"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__paper_comment"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__sign_create_signature_request_draft"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__sign_send_signature_request_reminders"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Dropbox__sign_cancel_signature_request"
 legs = ["external_send"]
 
 # Xero — every tool in the managed connector is read-only (get_*/show_*): financial
