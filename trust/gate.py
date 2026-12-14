@@ -133,6 +133,22 @@ def _writes_trust_state(tool_name: str, tool_input: dict) -> bool:
     return False
 
 
+# A Bash command that is only a file read (`cat f`, `head -80 f | ...`, `sed -n 1,20p f`).
+# Used for a hint in the ASK reason, never to allow anything: the call still asks (#78).
+_PLAIN_READ = re.compile(
+    r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:cat|head|tail|less|more|sed\s+-n)\b(?:\s+-[\w,]+(?:\s+\d+)?)*"
+    r"(?:\s+[\w,]+p)?\s+[~/.\w-][^\s;&|<>`$]*"
+    r"(?:\s*\|\s*(?:head|tail)(?:\s+-?\w+)*)?\s*$"
+)
+
+
+def _read_hint(tool_name: str, tool_input: dict) -> str:
+    cmd = tool_input.get("command") if tool_name == "Bash" else None
+    if isinstance(cmd, str) and _PLAIN_READ.match(cmd):
+        return " (to read a file, use the Read tool: it runs without asking)"
+    return ""
+
+
 def gate(event: dict, cfg: GateConfig) -> GateResult:
     session_id = event.get("session_id", "")
     tool_name = event.get("tool_name", "")
@@ -331,7 +347,7 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
     return finish(
         GateResult(
             Decision.ASK,
-            f"policy:review for '{ac}' — approval required",
+            f"policy:review for '{ac}' — approval required" + _read_hint(tool_name, tool_input),
             tier=tier,
             legs=acc,
             action_class=ac,

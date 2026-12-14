@@ -143,6 +143,14 @@ go off-box for commits that did not. If it still fails, say why in the owner's t
 (the remote refused, the credential expired, the box is offline) rather than retrying
 silently — nothing is lost locally, but nothing is backed up either.
 
+## Reading files
+
+Read files with the **Read** tool, and search with **Grep** and **Glob**. That includes a
+skill's reference files under `~/.claude/skills/`. The trust gate lets those tools run
+without asking, but it asks before every Bash command, since it cannot tell one shell
+command from another. A `cat`, `head` or `sed -n` in Bash puts an approval prompt in
+front of the owner for a read that needed none.
+
 ## Keeping this file public-safe
 
 This file is tracked in a public repository. It states conventions only. No paths
