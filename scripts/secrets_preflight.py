@@ -27,6 +27,8 @@ running:
     an Authorization header for GitHub, `core.askPass` or `GIT_ASKPASS`,
     a `~/.netrc` entry or a `gh` login for GitHub or the origin's host, or `GH_TOKEN`,
     `GITHUB_TOKEN` or `GITHUB_PERSONAL_ACCESS_TOKEN` in the service environment.
+  * passwordless sudo for the service account (#64): root can read every credential on
+    the box and act as any user, from Bash, past the trust gate and every check here.
 
 **WARNING** — durability conditions. Knowledge is being recorded but is not (yet)
 safely off-box. Nothing is leaking, and the assistant still works:
@@ -41,6 +43,9 @@ safely off-box. Nothing is leaking, and the assistant still works:
     directory is version-controlled;
   * untracked, non-ignored files in the public checkout, which is the assistant's working
     directory: each is one `git add -A` from a commit, but not yet a leak (#29).
+  * credential files the service account can read (#64): a key or token there is
+    usable from Bash, past the trust gate. The fix is a broker account
+    (docs/CREDENTIAL-BROKER.md), but a readable key is not yet a leak.
 
 Making any of those fatal converts degraded knowledge into a total assistant outage,
 which is the trade this design explicitly refuses. That refusal is enforced rather than
@@ -100,7 +105,9 @@ from __future__ import annotations
 
 import json
 import os
+import fnmatch
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -1326,6 +1333,139 @@ def account_credential_violations(
     ]
 
 
+# --- containment: what the account can reach past the trust gate (#64) -------------
+
+
+def default_sudo_probe() -> bool:
+    """True when this account can run sudo without a password (`sudo -n true`)."""
+    if shutil.which("sudo") is None:
+        return False
+    try:
+        done = subprocess.run(
+            ["sudo", "-n", "true"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+def sudo_problems(passwordless: bool) -> list[str]:
+    """Pure. Passwordless sudo makes every other boundary moot, so it blocks start."""
+    if not passwordless:
+        return []
+    return [
+        "this account has passwordless sudo: from Bash the assistant can read every "
+        "credential on the box and act as any user, past the trust gate and every check "
+        "here. Remove the sudo rule for this account (docs/CREDENTIAL-BROKER.md)"
+    ]
+
+
+# File names that hold keys or tokens. Matched on the lower-cased name.
+CREDENTIAL_PATTERNS = (
+    "*.pem",
+    "*.p12",
+    "*.pfx",
+    "*.key",
+    "id_rsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_dsa",
+    "*service-account*.json",
+    "*service_account*.json",
+    "*serviceaccount*.json",
+    "*credentials*.json",
+    "credentials",
+    "*client_secret*.json",
+    "*token*.json",
+    "*oauth*.json",
+    "application_default_credentials.json",
+    "rclone.conf",
+    ".pgpass",
+    ".git-credentials",
+    ".netrc",
+    "*.env",
+)
+# Trees that hold caches, tooling or Claude's own state, not owner credentials.
+_SKIP_DIRS = {
+    ".cache",
+    ".git",
+    ".venv",
+    "node_modules",
+    ".npm",
+    ".cargo",
+    ".rustup",
+    ".claude",
+    "site-packages",
+    "__pycache__",
+    ".local",
+}
+_SCAN_DEPTH = 4
+_SCAN_LIMIT = 20000
+
+
+def readable_credentials(home: Path, skip: Iterable[Path]) -> list[Path]:
+    """Credential-shaped files under `home` this account can read, skipping the ones the
+    deployment needs (`skip`: Claude's credentials, the hub key, the secrets env files).
+    Shallow and bounded: a startup check, not an audit."""
+    skipped = {p.resolve() for p in skip if p}
+    found: list[Path] = []
+    seen = 0
+    base = len(home.parts)
+    for root, dirs, files in os.walk(home, followlinks=False):
+        here = Path(root)
+        dirs[:] = sorted(d for d in dirs if d not in _SKIP_DIRS)
+        if len(here.parts) - base >= _SCAN_DEPTH:
+            dirs[:] = []
+        for name in sorted(files):
+            seen += 1
+            if seen > _SCAN_LIMIT:
+                return found
+            low = name.lower()
+            if low.endswith((".example", ".pub", ".sample")):
+                continue
+            if not any(fnmatch.fnmatch(low, pat) for pat in CREDENTIAL_PATTERNS):
+                continue
+            path = here / name
+            if path.is_symlink() or path.resolve() in skipped:
+                continue
+            if os.access(path, os.R_OK):
+                found.append(path)
+    return found
+
+
+def credential_reach_warning(paths: Sequence[Path], home: Path) -> str | None:
+    """Pure. A readable key is usable from Bash, past the gate; not a leak, so a warning."""
+    if not paths:
+        return None
+
+    def show(p: Path) -> str:
+        try:
+            return "~/" + str(p.relative_to(home))
+        except ValueError:
+            return str(p)
+
+    listed = ", ".join(show(p) for p in paths[:8])
+    more = f" and {len(paths) - 8} more" if len(paths) > 8 else ""
+    return (
+        f"{len(paths)} credential file(s) this account can read: {listed}{more}. The "
+        "assistant can use any of them from Bash, where the trust gate can't see what a "
+        "command does. Move each behind a broker account (docs/CREDENTIAL-BROKER.md)"
+    )
+
+
+def containment_report(home: Path, skip: Iterable[Path]) -> str | None:
+    """The warning half: never raises, so a scan bug can't block start."""
+    try:
+        return credential_reach_warning(readable_credentials(home, skip), home)
+    except Exception as e:  # noqa: BLE001 — a warning-path check must not block start
+        return f"couldn't scan for readable credential files ({type(e).__name__}: {e})"
+
+
 def untracked_report(
     repo_root: Path, runner: GitRunner, timeout: float = GIT_TIMEOUT_SECONDS
 ) -> str | None:
@@ -1371,6 +1511,7 @@ def assess(
     scaffold_dir: Path = HUB_SCAFFOLD_DIR,
     hub_key: Path = HUB_KEY,
     is_tracked: Callable[[Path], bool | str] = _git_tracked,
+    sudo_probe: Callable[[], bool] = default_sudo_probe,
 ) -> tuple[HubTarget, Findings]:
     """Gather everything and return the verdict for this instance.
 
@@ -1398,6 +1539,8 @@ def assess(
         ),
     )
 
+    fatal = [*fatal, *sudo_problems(sudo_probe())]
+
     # A refused hub path is not inspected: the warnings describe a store that must not
     # be used at all, and reading it would only bury the fatal finding in noise.
     notes, warnings = durability_report(target, runner, now)
@@ -1409,6 +1552,9 @@ def assess(
     stray = untracked_report(repo_root, runner)
     if stray:
         warnings.append(stray)
+    reach = containment_report(home, [creds, hub_key, *secret_files])
+    if reach:
+        warnings.append(reach)
     if not secret_files:
         notes.append(
             f"no local secret files in {secrets_dir} — fine for a managed-connector-only "
