@@ -137,6 +137,7 @@ otherwise carry no untrusted-content leg.
 | `policy.toml` | action class → `auto` / `notify` / `review` (unmatched → review) |
 | `always-gate.toml` | high-blast-radius classes + recipient-gated send classes |
 | `known-recipients.toml` | recipients that don't trip the new-recipient gate |
+| `deny.toml` | calls refused outright at every tier, optionally only for some argument values |
 
 The owner changes `policy.local.toml` with `make trust-levels`, `make trust-promote` and
 `make trust-demote`; `/trust-review` suggests promotions from the audit log but only

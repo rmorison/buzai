@@ -14,6 +14,7 @@ always-gate `classes` list could drop `delete` or `Agent`.
   a leg away from one.
 - always-gate `classes`, `recipient_gated_classes`, `recipient_fields`: unioned, so a
   local file can add a gate and never remove one.
+- deny `deny`: local denies are added; a shipped deny can't be removed.
 - Any other list (known-recipients `recipients`) is the owner's to replace.
 """
 
@@ -34,6 +35,7 @@ LOCAL_MARK = "_local"
 # config name -> {list key: how to merge it}
 LIST_MERGE = {
     "connector-legs": {"rule": "add_marked"},
+    "deny": {"deny": "add_marked"},
     "always-gate": {
         "classes": "union",
         "recipient_gated_classes": "union",

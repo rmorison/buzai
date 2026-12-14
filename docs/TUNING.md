@@ -192,6 +192,15 @@ behavior (and lets you promote it).
 new-recipient sends, destructive deletes, share-links, granting new access. These can't be
 promoted away — that's the point. Add your own irreversible operations here.
 
+### Deny — calls that must never run
+
+`trust/config/deny.toml` refuses a call outright, at every tier, before any other check.
+Nothing can promote a deny away, and a local file can only add denies. A deny names a tool,
+and optionally an argument and the values that trigger it. That lets you keep a tool's
+safe form and refuse its dangerous one, such as a raw mail-protocol tool whose SMTP form
+would put recipients beyond every recipient check. Put your own denies in
+`deny.local.toml`; the shipped file's comments have a worked example.
+
 ### Known recipients — stop gating sends to people you trust
 
 A send to a **new** recipient always asks (so injected content can't quietly reach a new

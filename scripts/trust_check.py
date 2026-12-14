@@ -45,7 +45,7 @@ from trust.config_loader import DEFAULT_CONFIG_DIR, load_config  # noqa: E402
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Config base names the gate reads. Each may also have a gitignored <name>.local.toml.
-CONFIG_NAMES = ["connector-legs", "tiers", "policy", "always-gate", "known-recipients"]
+CONFIG_NAMES = ["connector-legs", "tiers", "policy", "always-gate", "known-recipients", "deny"]
 
 
 def parse_problems(config_dir) -> list[str]:
