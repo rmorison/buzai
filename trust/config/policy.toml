@@ -29,6 +29,10 @@
 "mcp__claude_ai_Google_Drive__share_file" = "share_link"
 "mcp__claude_ai_Google_Drive__trash_file" = "delete"
 "mcp__claude_ai_Todoist__delete-object" = "delete"
+# Slack posts go out as the owner: recipient-gated on channel_id (connector-legs.toml).
+"mcp__claude_ai_Slack__slack_send_message" = "send_message"
+"mcp__claude_ai_Slack__slack_schedule_message" = "send_message"
+"mcp__claude_ai_Claude_Docs__delete" = "delete"
 # A file request is a public upload URL into a folder: an access grant to anyone.
 "mcp__claude_ai_DropboxMCP__create_file_request" = "share_link"
 "mcp__claude_ai_Dropbox__create_file_request" = "share_link"

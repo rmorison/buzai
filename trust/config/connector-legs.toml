@@ -457,6 +457,184 @@ match = "mcp__claude_ai_Dropbox__sign_cancel_signature_request"
 legs = ["external_send"]
 recipients = "none"
 
+# Slack — channels, threads and files are written by anyone in the workspace (and Slack
+# Connect partners), so reads are private AND untrusted. Posts go out AS THE OWNER. Sends
+# name their destination in channel_id: bound to the recipient-gated send_message class
+# (policy.toml), so a post to a channel or DM not on your known-recipients list asks.
+# Add your own DM or a channel id to known-recipients.local.toml to let posts there run.
+# Drafts (slack_send_message_draft) and upload URLs stay private on the wildcard.
+[[rule]]
+match = "mcp__claude_ai_Slack__*"
+legs = ["private_read"]
+ingests_untrusted = true
+read_tools = [
+  "slack_get_reactions",
+  "slack_list_channel_members",
+  "slack_list_user_channels",
+  "slack_read_canvas",
+  "slack_read_channel",
+  "slack_read_file",
+  "slack_read_list",
+  "slack_read_list_comments",
+  "slack_read_thread",
+  "slack_read_user_profile",
+  "slack_search_channels",
+  "slack_search_emojis",
+  "slack_search_public",
+  "slack_search_public_and_private",
+  "slack_search_users",
+]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_send_message"
+legs = ["external_send"]
+recipients = "fields"
+recipient_fields = ["channel_id"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_schedule_message"
+legs = ["external_send"]
+recipients = "fields"
+recipient_fields = ["channel_id"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_complete_file_upload"
+legs = ["external_send"]
+recipients = "fields"
+recipient_fields = ["channel_id"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_create_conversation"
+legs = ["external_send"]
+recipients = "fields"
+recipient_fields = ["user_ids"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_add_list_comment"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_add_list_record"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_add_reaction"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_create_canvas"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_create_list"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_update_canvas"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_update_list"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_update_list_comment"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Slack__slack_update_list_record"
+legs = ["external_send"]
+
+# Google Docs / Sheets / Slides — shared files carry other people's content (untrusted);
+# any write lands in a file others may see.
+[[rule]]
+match = "mcp__claude_ai_Google_Docs__*"
+legs = ["private_read"]
+ingests_untrusted = true
+read_tools = [
+  "read_doc",
+]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Docs__update_doc"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Sheets__*"
+legs = ["private_read"]
+ingests_untrusted = true
+read_tools = [
+  "get_spreadsheet",
+  "get_values",
+]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Sheets__append_values"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Sheets__batch_clear_values"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Sheets__copy_sheet_to_another_spreadsheet"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Sheets__insert_dimension"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Sheets__update_formulas"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Sheets__update_spreadsheet"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Sheets__update_values"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Slides__*"
+legs = ["private_read"]
+ingests_untrusted = true
+read_tools = [
+  "read_presentation",
+  "read_slide_page",
+  "read_slide_page_thumbnail",
+]
+
+[[rule]]
+match = "mcp__claude_ai_Google_Slides__update_presentation"
+legs = ["external_send"]
+
+# Claude Docs — docs can be shared and commented on by others (untrusted); creating and
+# editing reach whoever the doc is shared with. delete is hard-gated in policy.toml.
+[[rule]]
+match = "mcp__claude_ai_Claude_Docs__*"
+legs = ["private_read"]
+ingests_untrusted = true
+read_tools = [
+  "export",
+  "guide",
+  "query",
+  "read",
+]
+
+[[rule]]
+match = "mcp__claude_ai_Claude_Docs__batch"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Claude_Docs__create"
+legs = ["external_send"]
+
+[[rule]]
+match = "mcp__claude_ai_Claude_Docs__update"
+legs = ["external_send"]
+
 # Xero — every tool in the managed connector is read-only (get_*/show_*): financial
 # reports, invoices, contacts. Reads are private AND ingest untrusted content —
 # invoice line text, references, and contact fields are counterparty-supplied.
@@ -625,7 +803,9 @@ legs = []
 # external_send; destructive/irreversible = hard-gated.
 #
 # --- Chat ---
-# Slack — channels carry heavy untrusted content; posting reaches others.
+# Slack (a self-hosted Slack MCP server; the managed claude.ai Slack connector is active
+# above) — channels carry heavy untrusted content; posting reaches others. Or classify
+# your server with `make trust-classify`.
 # [[rule]]
 # match = "mcp__slack__*"
 # legs = ["private_read"]
