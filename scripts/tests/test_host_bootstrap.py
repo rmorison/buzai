@@ -293,6 +293,88 @@ class TestTheUserPhaseInstallsIntoBuzaiAssistant(unittest.TestCase):
         self.assertTrue(documented, "the BUZAI_WORKDIR usage line names another default")
 
 
+class TestTheCloneRecordsTheDefaultBranch(unittest.TestCase):
+    """Issue #41. The user phase clones with `--depth 1 --branch <ref>`, which never sets
+    origin/HEAD. Remote Control reads that ref to tag sessions with a branch, and warns
+    about missing "default-branch evidence" on every start without it.
+
+    These run the real user phase with real git, cloning from a scratch repository whose
+    default branch is main and which also has a branch. Only `make` is a stub."""
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("install.sh runs its root phase as root; never from a test")
+        if shutil.which("git") is None:
+            self.skipTest("git not installed")
+        self._tmp = tempfile.TemporaryDirectory()
+        tmp = Path(self._tmp.name)
+        self.home, self.cwd, stubs = tmp / "home", tmp / "cwd", tmp / "stubs"
+        for d in (self.home, self.cwd, stubs):
+            d.mkdir()
+        (stubs / "make").write_text("#!/bin/sh\nexit 0\n")
+        (stubs / "make").chmod(0o755)
+        self.path = f"{stubs}:/usr/bin:/bin"
+        self.remote = tmp / "remote"
+        self.git("init", "-q", "-b", "main", str(self.remote))
+        self.git("-C", str(self.remote), "commit", "-q", "--allow-empty", "-m", "one")
+        self.git("-C", str(self.remote), "branch", "some-branch")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def git(self, *args: str) -> str:
+        identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid"]
+        run = subprocess.run(
+            ["git", *identity, *args],
+            check=False,
+            env={"HOME": str(self.home), "PATH": "/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        if run.returncode != 0:
+            raise AssertionError(f"git {args}: {run.stderr}")
+        return run.stdout.strip()
+
+    def install(self, ref: str) -> subprocess.CompletedProcess:
+        env = {
+            "HOME": str(self.home),
+            "PATH": self.path,
+            "BUZAI_ALLOW_ADMIN_INSTALL": "1",
+            "BUZAI_REPO": f"file://{self.remote}",
+            "BUZAI_REF": ref,
+        }
+        return subprocess.run(
+            ["bash", str(INSTALL_SH)],
+            check=False,
+            cwd=self.cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def origin_head(self) -> str:
+        workdir = str(self.home / "buzai-assistant")
+        try:
+            return self.git("-C", workdir, "symbolic-ref", "refs/remotes/origin/HEAD")
+        except AssertionError:
+            return ""
+
+    def test_a_main_install_records_origin_head(self):
+        run = self.install("main")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.origin_head(), "refs/remotes/origin/main")
+
+    def test_a_branch_install_carries_on_without_it(self):
+        # the single-branch clone has no origin/main, so `-a` fails; that must not stop
+        # the install, and nothing is pointed at a branch that is not the default
+        run = self.install("some-branch")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.origin_head(), "")
+        self.assertNotIn("Not a valid ref", run.stdout + run.stderr)
+
+
 def shell_function(name: str) -> str:
     """One function's definition, cut from the install.sh text. Sourcing the script
     would run its entry `case`, so the function is lifted out and run on its own."""
@@ -534,6 +616,25 @@ class TestTheClosingMessageSwitchesInWithSudo(unittest.TestCase):
     def test_a_branch_bootstrap_still_passes_its_ref_on(self):
         out = self.closing("", ref="some-branch")
         self.assertIn("raw/some-branch/install.sh | BUZAI_REF=some-branch bash", out)
+
+    # Issue #41: the fallback clone line ignored BUZAI_REF, so following it on a branch
+    # bootstrap installed main.
+    def test_a_branch_bootstraps_fallback_clone_names_the_branch(self):
+        out = self.closing("", ref="some-branch")
+        self.assertIn(
+            "(or: git clone --branch some-branch https://example.invalid/buzai.git "
+            "~/buzai-assistant && cd ~/buzai-assistant && make setup)",
+            out,
+        )
+
+    def test_a_main_bootstraps_fallback_clone_is_unchanged(self):
+        out = self.closing("")
+        self.assertIn(
+            "(or: git clone https://example.invalid/buzai.git "
+            "~/buzai-assistant && cd ~/buzai-assistant && make setup)",
+            out,
+        )
+        self.assertNotIn("--branch", out)
 
 
 class TestTheDocsLeadWithTheLocalInstall(unittest.TestCase):

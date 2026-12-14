@@ -164,7 +164,11 @@ print_next_steps() {
     say "    curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | BUZAI_REF=${BUZAI_REF} bash"
   fi
   say ""
-  say "(or: git clone ${BUZAI_REPO}.git ~/buzai-assistant && cd ~/buzai-assistant && make setup)"
+  # The fallback must fetch the same ref, or it installs main onto an account
+  # bootstrapped from a branch.
+  local branch_arg=""
+  [ "$BUZAI_REF" = "main" ] || branch_arg="--branch ${BUZAI_REF} "
+  say "(or: git clone ${branch_arg}${BUZAI_REPO}.git ~/buzai-assistant && cd ~/buzai-assistant && make setup)"
   say ""
   if [ -n "$ssh_ready" ]; then
     say "Optional, for later sessions: from a machine whose key was listed above,"
@@ -325,6 +329,12 @@ Remote Control picker can tell the deployment from a dev checkout of the repo. N
       say "   cloning $BUZAI_REPO ($BUZAI_REF)"
       git clone --depth 1 --branch "$BUZAI_REF" "$BUZAI_REPO.git" "$BUZAI_WORKDIR" 2>/dev/null \
         || git clone --depth 1 --branch "$BUZAI_REF" "$BUZAI_REPO" "$BUZAI_WORKDIR"
+      # A --depth/--branch clone never records origin/HEAD, and Remote Control reads it to
+      # tag sessions with a branch: without it every start warns about "default-branch
+      # evidence". `-a` asks the remote for its default branch; on a main install that
+      # sets origin/HEAD. A branch clone fetches only that branch, so there is no
+      # origin/main to point at and this fails, quietly, changing nothing. Best effort.
+      git -C "$BUZAI_WORKDIR" remote set-head origin -a >/dev/null 2>&1 || true
     else
       say "   git not found — fetching tarball"
       mkdir -p "$BUZAI_WORKDIR"
