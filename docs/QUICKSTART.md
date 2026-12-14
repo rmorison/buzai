@@ -62,7 +62,8 @@ off):
    the assistant then can't read or act on your mail, calendar or files until you add
    some. ([SETUP.md §4](SETUP.md))
    A little later setup offers a **trust level per connector** — press Enter to skip
-   (everything asks first) or **y** to choose; `make trust-levels` changes it any time.
+   (everything asks first) or **y** to choose. At each connector, `?` lists what each
+   level lets it do, tool by tool. `make trust-levels` changes it any time.
    ([TUNING.md](TUNING.md))
 3. **Remote Control consent** — `make prime-consent`: answer **y** (the only
    prompt), confirm the session shows at [claude.ai/code](https://claude.ai/code),

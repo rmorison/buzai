@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from scripts.tests.test_trust_promote import OK, shipped_config
-from scripts.trust_levels import PRESETS, change_for, connectors, run, summary
+from scripts.trust_levels import PRESETS, change_for, connectors, details, run, summary
 from scripts.trust_promote import Configs, always_gate_problems, looks_like_a_change, write_change
 from trust.gate import GateConfig, gate
 from trust.model import Decision
@@ -191,6 +191,40 @@ class TestTheLoop(LevelsTest):
         rc, _ = self.session(["", "r"] + [""] * (self.n() - 2) + ["n"])
         self.assertEqual(rc, 1)
         self.assertFalse(self.local.exists())
+
+
+class TestDetails(LevelsTest):
+    """`?` prints what each level lets the connector do, tool by tool, then asks again."""
+
+    def cal(self):
+        return next(c for c in connectors(self.cfg()) if c.display == "Google Calendar")
+
+    def test_it_lists_every_tool_under_each_level(self):
+        text = "\n".join(details(self.cal()))
+        for level in ("strict", "balanced", "relaxed", "at every level"):
+            self.assertIn(level, text)
+        for tool in ("list_events", "suggest_time", "create_event", "respond_to_event"):
+            self.assertIn(tool, text)  # in full, not cut to "and 2 more"
+        self.assertIn("run, then tell you: create_event", text.replace("\n        ", " "))
+        self.assertIn("always ask (deletes, share links, money): delete_event", text)
+
+    def test_strict_asks_for_everything(self):
+        text = "\n".join(details(self.cal()))
+        strict = text[text.index("    strict") : text.index("    balanced")]
+        self.assertIn("ask first:", strict)
+        self.assertNotIn("without asking", strict)
+
+    def test_a_tool_in_its_own_class_is_named_with_that_class(self):
+        gmail = next(c for c in connectors(self.cfg()) if c.display == "Gmail")
+        self.assertIn("class 'send_email'", "\n".join(details(gmail)))
+
+    def test_question_mark_prints_details_then_asks_again(self):
+        answers = ["", "?", "?", "b"] + [""] * (len(connectors(self.cfg())) - 2) + ["y"]
+        rc, out = self.session(answers)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(out.count("What each level means for Google Calendar"), 2)
+        self.assertIn("Google Calendar — balanced", out)
+        self.assertIn('"Google Calendar" = "balanced"', self.local.read_text())
 
 
 if __name__ == "__main__":
