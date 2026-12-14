@@ -28,7 +28,7 @@ class TestWriteProvenance(unittest.TestCase):
         self._tmp.cleanup()
 
     def _tiers(self):
-        return load_config("tiers")
+        return load_config("tiers", include_local=False)
 
     def test_round_trips_and_resolves_owner(self):
         write_provenance({"kind": "owner"})
@@ -84,7 +84,7 @@ class TestMarkTurnEntryPoint(unittest.TestCase):
             json.loads(self.prov_file.read_text()), {"kind": "automation", "turn_id": 1}
         )
         self.assertEqual(
-            resolve_tier(read_provenance(), load_config("tiers")),
+            resolve_tier(read_provenance(), load_config("tiers", include_local=False)),
             Tier.CONFIGURED_AUTOMATION,
         )
 
@@ -145,7 +145,9 @@ class TestPeerTurns(unittest.TestCase):
         self.assertEqual(self.mark({"session_id": "s1", "prompt": self.PEER}), 0)
         prov = read_provenance()
         self.assertEqual(prov["kind"], "peer")
-        self.assertEqual(resolve_tier(prov, load_config("tiers")), Tier.UNTRUSTED_EXTERNAL)
+        self.assertEqual(
+            resolve_tier(prov, load_config("tiers", include_local=False)), Tier.UNTRUSTED_EXTERNAL
+        )
         acc = legstate.accumulate(f"s1:{prov['turn_id']}", set(), str(self.state))
         self.assertEqual(acc, {Leg.UNTRUSTED_CONTENT})
 

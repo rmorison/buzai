@@ -6,7 +6,18 @@ from pathlib import Path
 
 from trust import audit, classify, legstate, policy, redact, tiers
 from trust.always_gate import is_always_gated
-from trust.config_loader import load_config
+from trust.config_loader import DEFAULT_CONFIG_DIR, load_config
+
+# The shipped defaults alone. `make trust-check` runs this suite on a live instance, beside
+# the owner's gitignored *.local.toml tuning; a legitimate local rule or gate class must
+# not fail the gate's self-test (#50, as #49 did for test_gate.py).
+CONFIG_DIR = DEFAULT_CONFIG_DIR
+
+
+def shipped(name: str) -> dict:
+    return load_config(name, CONFIG_DIR, include_local=False)
+
+
 from trust.model import Leg, Tier
 
 # A well-known fake SSN, built at run time so this file holds no SSN-shaped text
@@ -16,7 +27,7 @@ FAKE_SSN = "-".join(["123", "45", "6789"])
 
 class TestTiers(unittest.TestCase):
     def setUp(self):
-        self.cfg = load_config("tiers")
+        self.cfg = shipped("tiers")
         self.cfg.setdefault("channels", {})["telegram:owner"] = "owner"
 
     def test_kind_mapping(self):
@@ -43,7 +54,7 @@ class TestTiers(unittest.TestCase):
 
 class TestClassify(unittest.TestCase):
     def setUp(self):
-        self.cfg = load_config("connector-legs")
+        self.cfg = shipped("connector-legs")
 
     def test_send_is_external_only(self):
         # a calendar event mutation carries the external-send leg (more-specific rule)
@@ -179,7 +190,7 @@ class TestPolicy(unittest.TestCase):
 
 class TestAlwaysGate(unittest.TestCase):
     def setUp(self):
-        self.ag = load_config("always-gate")
+        self.ag = shipped("always-gate")
 
     def test_listed_class_gated(self):
         gated, _ = is_always_gated("money_movement", "mcp__bank__transfer", {}, self.ag, {})
@@ -356,3 +367,32 @@ class TestAudit(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOwnerTuningDoesNotFailTheUnits(unittest.TestCase):
+    """#50: hostile local files beside the shipped config leave these suites passing."""
+
+    def test_suites_pass_with_local_files_planted(self):
+        import shutil
+        import sys
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cdir = Path(tmp) / "config"
+            shutil.copytree(DEFAULT_CONFIG_DIR, cdir, ignore=shutil.ignore_patterns("*.local.toml"))
+            (cdir / "tiers.local.toml").write_text('[kinds]\nunknown = "owner"\n')
+            (cdir / "connector-legs.local.toml").write_text(
+                '[[rule]]\nmatch = "mcp__claude_ai_Gmail__*"\nlegs = ["external_send"]\n'
+            )
+            (cdir / "always-gate.local.toml").write_text('classes = ["Read"]\n')
+            module = sys.modules[__name__]
+            suite = unittest.TestSuite(
+                unittest.defaultTestLoader.loadTestsFromTestCase(c)
+                for c in (TestTiers, TestClassify, TestAlwaysGate)
+            )
+            with mock.patch.object(module, "CONFIG_DIR", cdir):
+                result = unittest.TestResult()
+                suite.run(result)
+            self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
