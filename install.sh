@@ -416,6 +416,21 @@ unit_serves_this_checkout() {
   [ -n "$dir" ] && [ "$(cd "$dir" 2>/dev/null && pwd -P)" = "$(pwd -P)" ]
 }
 
+# Step 5. Several tests feed the gate bad input on purpose, and a full transcript of the
+# suite reads as a broken install to an owner who sees FAIL in it. Capture the output,
+# print one line when it passes, and all of it when it does not. `make test` itself stays
+# verbose for developers. The command is an argument so a test can hand in a stub.
+run_tests_quietly() {
+  local out counts
+  if out="$("$@" 2>&1)"; then
+    counts="$(printf '%s\n' "$out" | awk '/^Ran [0-9]+ tests? in /{c = c (c ? " + " : "") $2} END{print c}')"
+    say "   ok — ${counts:-all} tests passed"
+  else
+    printf '%s\n' "$out"
+    fail "the test suite failed (full output above) — setup stopped. Run 'make test' to see it again."
+  fi
+}
+
 confirm_or_pause() {
   local marker=".buzai/$1"; shift
   [ -f "$marker" ] && return 0
@@ -493,7 +508,7 @@ any machine), then classify them for the trust gate: docs/SETUP.md §4 and
   fi
 
   step "5/9 Test suite"
-  make test
+  run_tests_quietly make test
 
   step "6/9 Trust gate wiring"
   if grep -qs 'trust/bin/gate' .claude/settings.json; then
