@@ -29,6 +29,9 @@
 "mcp__claude_ai_Google_Drive__share_file" = "share_link"
 "mcp__claude_ai_Google_Drive__trash_file" = "delete"
 "mcp__claude_ai_Todoist__delete-object" = "delete"
+# A file request is a public upload URL into a folder: an access grant to anyone.
+"mcp__claude_ai_DropboxMCP__create_file_request" = "share_link"
+"mcp__claude_ai_Dropbox__create_file_request" = "share_link"
 # "mcp__smtp__send_email"    = "send_email"      # a local mail server you add
 
 [classes]

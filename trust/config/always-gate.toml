@@ -16,4 +16,11 @@ classes = ["money_movement", "delete", "share_link", "merge", "publish", "grant_
 # known-recipients list (see known-recipients.toml). `channel` covers chat connectors
 # (Slack/Discord) that post to a channel rather than a `to:` recipient.
 recipient_gated_classes = ["send_email", "send_message"]
-recipient_fields = ["to", "recipient", "recipients", "cc", "bcc", "channel"]
+# A field is a key, or a path into nested input: `a.b` steps into a table, `a[]` into each
+# item of a list. Calendar attendees, Drive/Sheets share targets and Sign signers are
+# objects in lists, so they need paths.
+recipient_fields = [
+  "to", "recipient", "recipients", "cc", "bcc", "channel",
+  "attendees[].email", "attendeeEmails", "emailAddress", "emails",
+  "recipients[].email_address", "signers[].emailAddress",
+]

@@ -22,10 +22,10 @@ Xero), it lists what the tools do and asks for a level:
 - **balanced** — reads run without asking. Changes others can see (creating events,
   adding tasks, writing files) still ask.
 - **relaxed** — reads run without asking. Changes others can see run and tell you
-  afterwards. A send to someone not on your known-recipients list still asks, when the
-  tool names its recipient in a `to`, `cc`, `bcc`, `recipient(s)` or `channel` field.
-  Recipients in any other field (event attendees, for example) are not checked, so
-  pick balanced for a connector where that matters.
+  afterwards. A send to someone not on your known-recipients list still asks. The gate
+  reads recipients from the fields listed in `always-gate.toml` (`to`, `cc`, `bcc`,
+  `channel`, event attendees, share targets, signers, and so on). A tool that names its
+  recipients only in free text, or not at all, always asks.
 
 Gmail's `send_message`, `reply` and `forward` are left out of every level: they belong to
 the `send_email` class, which also asks for a send whose recipients the call doesn't name
@@ -197,13 +197,24 @@ promoted away — that's the point. Add your own irreversible operations here.
 A send to a **new** recipient always asks (so injected content can't quietly reach a new
 address). Once you've confirmed a recipient is safe, add them to
 `trust/config/known-recipients.local.toml` and sends to them stop tripping the
-new-recipient gate. A recipient-gated send that names no recipient at all (a Gmail draft
-sent by id, or a reply that goes to the original sender) always asks, because there is
-nobody to check against the list:
+new-recipient gate:
 
 ```toml
 recipients = ["teammate@example.com", "myself@example.com"]
 ```
+
+Some sends can't be checked against the list, so they always ask:
+- a recipient-checked send that names nobody, such as a Gmail draft sent by id, or a reply
+  that goes to the original sender;
+- a tool marked `recipients = "free_text"` in `connector-legs.toml`: its recipients are in
+  free text, like an SMTP command line or `@` mentions in a comment;
+- a tool marked `recipients = "none"`: nobody is named in the request, like a reminder to a
+  request's existing signers, or a public upload link.
+
+When you classify your own MCP server, mark each send. Use `recipients = "fields"` when it
+names recipients in a field. If that field is nested, add its path to `recipient_fields` in
+`always-gate.local.toml`, for example `"recipients[].email_address"`. Otherwise use one of
+the other two.
 
 The known-recipients file is itself protected — the assistant can't pre-seed it to dodge
 the gate.

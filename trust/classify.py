@@ -62,6 +62,12 @@ def is_mapped(tool_name: str, config: dict) -> bool:
     return bool(_match_rules(tool_name or "", config))
 
 
+def rule_values(tool_name: str, config: dict, key: str) -> list:
+    """`key` from each rule that matches the tool (best shipped, best local), where set.
+    A caller treating any value as stricter gets the strictest of the two."""
+    return [r[key] for r in _match_rules(tool_name or "", config) if key in r]
+
+
 def rule_legs(rule: dict) -> set[Leg]:
     """The legs a single connector-legs rule contributes: its declared `legs` plus
     UNTRUSTED_CONTENT when `ingests_untrusted` is set. The one place the rule→legs
