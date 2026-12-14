@@ -20,6 +20,10 @@
 #   "free_text" inside free text (SMTP command lines, @mentions): always asks
 #   "none"      not in the request at all (reminders to existing signers, a public
 #               upload link, an access request to a file's owner): always asks
+# recipient_fields (optional): extra recipient paths for this tool only, added to
+#   always-gate.toml's list (e.g. ["recipients[].email_address"]).
+# always_ask = true (optional): the tool asks every time, like an always-gate class —
+#   for your own server's deletes, share links and permission grants.
 # ingests_untrusted = true marks calls that pull in external/inbound content
 #   (an inbox read, a web fetch) and so raise the untrusted-content leg.
 

@@ -240,6 +240,10 @@ Other examples an adopter might add the same way: an **IMAP/SMTP** mailbox serve
 any stdio/HTTP MCP server you trust. Manage with `claude mcp list`, `claude mcp get
 sheets`, `claude mcp remove sheets`.
 
+**Classify it for the trust gate.** Until you do, every call to it asks. `make
+trust-classify SERVER=sheets` lists its tools and asks which ones read, which change things
+others can see, and which send (docs/TUNING.md).
+
 **Keep secrets out of config.** `claude mcp add --env` stores the value in
 `~/.claude.json`; instead reference `${GOOGLE_OAUTH_TOKEN}` (as above) and supply the
 real value from your secrets env-file at `~/.config/buzai/secrets/*.env` (mode 0600,

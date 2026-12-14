@@ -185,6 +185,27 @@ If you connect something the catalog doesn't cover, the gate still protects you 
 unclassified tool simply **asks** every time. Classifying it just gives it the right
 behavior (and lets you promote it).
 
+**Your own MCP servers** (`claude mcp add`) are classified with:
+
+```bash
+make trust-classify                 # every local server, one at a time
+make trust-classify SERVER=email    # just one
+make trust-classify SERVER=email TOOLS_FILE=tools.txt   # an HTTP server, or one that won't start
+```
+
+It starts each stdio server, asks it for its tools, and goes through them one by one. For
+each tool it suggests a category, from the server's own read-only and destructive
+annotations and from the tool's name, and you confirm or change it:
+- a read;
+- a change others can see;
+- a send, and how it names its recipients: in a field (which one), in free text, or not
+  at all;
+- always ask.
+
+It writes one block per server to `connector-legs.local.toml`. Re-running it replaces that
+server's block. Then `make trust-levels` offers the server like any claude.ai connector. It
+runs only in your terminal: the assistant can suggest it, but never runs it.
+
 ### Always-gate — actions that must always ask
 
 `trust/config/always-gate.toml` is a short list of high-blast-radius action classes that

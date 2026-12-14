@@ -63,16 +63,24 @@ def is_always_gated(
     kr_config,
     has_external_send=False,
     recipient_modes=(),
+    always_ask=False,
+    extra_fields=(),
 ):
     """Return (gated: bool, reason: str|None).
 
     The new-recipient check fires when the action class is recipient-gated, the tool
     carries a `recipients` marker, or the call carries the external-send leg — so a send
     tool with no classes_of mapping still can't reach a new recipient without approval.
+
+    `always_ask` and `extra_fields` come from the tool's connector-legs rules
+    (`always_ask = true`, a rule's own `recipient_fields`), so an owner can gate their
+    own server's tools in the same local file that classifies them.
     """
     listed = set(ag_config.get("classes", []) or [])
     if action_class_name in listed:
         return True, f"always-gate: action class '{action_class_name}' requires approval"
+    if always_ask:
+        return True, f"always-gate: '{tool_name}' is marked always_ask and requires approval"
 
     modes = set(recipient_modes or ())
     uncheckable = modes & UNCHECKABLE
@@ -86,7 +94,8 @@ def is_always_gated(
     send_classes = set(ag_config.get("recipient_gated_classes", []) or [])
     recipient_send = action_class_name in send_classes or "fields" in modes
     if recipient_send or has_external_send:
-        fields = ag_config.get("recipient_fields", ["to", "recipient", "recipients"])
+        fields = list(ag_config.get("recipient_fields", ["to", "recipient", "recipients"]))
+        fields += [f for f in extra_fields if f not in fields]
         known = known_recipients(kr_config)
         recipients = _extract_recipients(tool_input or {}, fields)
         for recip in recipients:

@@ -117,6 +117,7 @@ class TestCheck(unittest.TestCase):
 class TestNormalizeServer(unittest.TestCase):
     def test_claude_ai_server(self):
         self.assertEqual(normalize_server("claude.ai Gmail"), "mcp__claude_ai_Gmail__")
+        self.assertEqual(normalize_server("slack-bot"), "mcp__slack-bot__")
 
     def test_spaces_and_colons(self):
         self.assertEqual(

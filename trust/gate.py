@@ -230,6 +230,13 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
         cfg.known_recipients,
         has_external_send=Leg.EXTERNAL_SEND in this_legs,
         recipient_modes=classify.rule_values(tool_name, cfg.legs, "recipients"),
+        always_ask=any(v is True for v in classify.rule_values(tool_name, cfg.legs, "always_ask")),
+        extra_fields=[
+            str(f)
+            for v in classify.rule_values(tool_name, cfg.legs, "recipient_fields")
+            if isinstance(v, list)
+            for f in v
+        ],
     )
     if gated:
         return finish(GateResult(Decision.ASK, reason, tier=tier, legs=acc, action_class=ac))
