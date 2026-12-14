@@ -44,7 +44,7 @@ from scripts.trust_promote import (  # noqa: E402
     write_change,
 )
 from trust import policy  # noqa: E402
-from trust.config_loader import DEFAULT_CONFIG_DIR, load_config  # noqa: E402
+from trust.config_loader import DEFAULT_CONFIG_DIR, LOCAL_MARK, load_config  # noqa: E402
 
 MANAGED_PREFIX = "mcp__claude_ai_"
 
@@ -87,8 +87,8 @@ def connectors(cfg: Configs) -> list[Connector]:
     out: list[Connector] = []
     for rule in rules:
         match = rule.get("match", "")
-        if not (match.startswith(MANAGED_PREFIX) and match.endswith("__*")):
-            continue
+        if rule.get(LOCAL_MARK) or not (match.startswith(MANAGED_PREFIX) and match.endswith("__*")):
+            continue  # a preset is a shipped wildcard rule; local rules only add to it
         prefix = match[:-1]
         token = prefix[len(MANAGED_PREFIX) : -2]
         conn = Connector(token.replace("_", " "), token.lower(), prefix)

@@ -141,7 +141,8 @@ legs = ["external_send"]
 # Todoist — reads are private and ingest untrusted content: shared projects carry
 # collaborator-supplied task titles, comments, and assignments (untrusted inbound),
 # matching the Asana/ClickUp/monday catalog blocks below. (If you use Todoist strictly
-# solo with no shared projects, the untrusted leg is conservative — you may drop it.)
+# solo with no shared projects, the untrusted leg is conservative; dropping it means
+# editing this tracked rule, since a local file can only add legs.)
 # Ops that create/update tasks, post/edit comments, (re)assign, or touch shared-project
 # state carry the external-send leg. Own-state ops (complete, reschedule, reorder,
 # delete, labels/filters/goals/sections/reminders) stay private_read via the wildcard.
@@ -469,13 +470,19 @@ read_tools = [
 ]
 
 # --- Local MCP connectors (you name these via `claude mcp add <name>`) ---
-# Example: a Sheets server you added as "sheets" → mcp__sheets__*. Adjust to your
-# servers. NOTE: this rule doubles as a fixture for trust/tests/test_gate.py (the
-# suite runs against this live config), so removing it breaks the tests — expect
-# trust-check to warn it's a dead pattern until you connect such a server.
-[[rule]]
-match = "mcp__sheets__*"
-legs = ["private_read", "external_send"]
+# Classify your own servers in connector-legs.local.toml (gitignored), not here. Local
+# rules are ADDED to these: a local rule classifies a server nothing here matches, or
+# adds legs to a shipped tool, but can never take a leg away from one (the classifier
+# combines the best shipped match with the best local match). Example, for a Sheets
+# server you added as "sheets":
+#
+#   [[rule]]
+#   match = "mcp__sheets__*"
+#   legs = ["private_read"]
+#
+#   [[rule]]
+#   match = "mcp__sheets__update_cells"      # every write and share: external_send
+#   legs = ["external_send"]
 
 # WebFetch/WebSearch — DECLARED BLIND SPOT (accepted, alongside Bash below). These
 # carry the untrusted-content leg but NO external_send, so a web fetch can never be

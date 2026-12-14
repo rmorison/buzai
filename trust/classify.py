@@ -17,6 +17,7 @@ gate-hardening notes in trust/README.md.
 
 from __future__ import annotations
 
+from .config_loader import LOCAL_MARK
 from .model import Leg
 
 
@@ -26,10 +27,10 @@ def _matches(tool_name: str, pattern: str) -> bool:
     return tool_name == pattern
 
 
-def _match_rule(tool_name: str, config: dict):
+def _best(tool_name: str, rules):
     best = None
     best_len = -1
-    for rule in config.get("rule", []) or []:
+    for rule in rules:
         pat = rule.get("match", "")
         if _matches(tool_name, pat):
             # most specific (longest literal prefix) wins
@@ -37,6 +38,16 @@ def _match_rule(tool_name: str, config: dict):
             if score > best_len:
                 best, best_len = rule, score
     return best
+
+
+def _match_rules(tool_name: str, config: dict) -> list[dict]:
+    """The best shipped rule and the best owner-local rule for a tool (either may be
+    missing). Local rules are marked by the config loader. Keeping the two apart is what
+    stops a local rule from loosening a shipped one: the tool gets both rules' legs."""
+    rules = [r for r in config.get("rule", []) or [] if isinstance(r, dict)]
+    shipped = _best(tool_name, [r for r in rules if not r.get(LOCAL_MARK)])
+    local = _best(tool_name, [r for r in rules if r.get(LOCAL_MARK)])
+    return [r for r in (shipped, local) if r is not None]
 
 
 def is_mapped(tool_name: str, config: dict) -> bool:
@@ -48,7 +59,7 @@ def is_mapped(tool_name: str, config: dict) -> bool:
     intentional zero-leg tools (ToolSearch, reads, local writes) ARE mapped, so this
     distinguishes "declared harmless" from "unknown".
     """
-    return _match_rule(tool_name or "", config) is not None
+    return bool(_match_rules(tool_name or "", config))
 
 
 def rule_legs(rule: dict) -> set[Leg]:
@@ -67,11 +78,11 @@ def rule_legs(rule: dict) -> set[Leg]:
 
 
 def classify(tool_name: str, tool_input: dict, config: dict) -> set[Leg]:
-    rule = _match_rule(tool_name or "", config)
-    if rule is None:
+    rules = _match_rules(tool_name or "", config)
+    if not rules:
         # Unknown tool — contribute NO legs (don't poison accumulation). The gate
         # still gates it: no legs → standing policy → unmatched-class default
         # `review` → ASK. Owner approves an unrecognized tool once; nothing
         # auto-runs and one unmapped call no longer bricks the session.
         return set()
-    return rule_legs(rule)
+    return set().union(*(rule_legs(r) for r in rules))

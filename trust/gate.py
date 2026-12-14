@@ -44,11 +44,25 @@ class GateConfig:
         self.tiers = load_config("tiers", config_dir)
         self.legs = load_config("connector-legs", config_dir)
         self.policy = load_config("policy", config_dir)
+        self.shipped_policy = load_config("policy", config_dir, include_local=False)
         self.always_gate = load_config("always-gate", config_dir)
         self.known_recipients = load_config("known-recipients", config_dir)
         self.state_dir = state_dir or ".buzai/legstate"
         self.audit_dir = audit_dir or "audit"
         self.workspace = workspace
+
+
+def _action_class(tool_name: str, cfg: GateConfig) -> str:
+    """The tool's action class. A shipped binding to a gate class (always-gate, or a
+    recipient-gated send class) wins over a local remap: policy.local.toml can promote
+    classes, but it can't move a delete or a mail send out from under its gate."""
+    shipped = policy.action_class(tool_name, cfg.shipped_policy)
+    gate_classes = set(cfg.always_gate.get("classes", []) or []) | set(
+        cfg.always_gate.get("recipient_gated_classes", []) or []
+    )
+    if shipped != tool_name and shipped in gate_classes:
+        return shipped
+    return policy.action_class(tool_name, cfg.policy)
 
 
 def _iter_strings(obj):
@@ -111,7 +125,7 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
     turn_id = prov.get("turn_id")
     leg_scope = f"{session_id}:{turn_id}" if isinstance(turn_id, int) else session_id
     acc = legstate.accumulate(leg_scope, this_legs, cfg.state_dir)
-    ac = policy.action_class(tool_name, cfg.policy)
+    ac = _action_class(tool_name, cfg)
 
     def finish(result: GateResult, *, trifecta_warning: bool = False) -> GateResult:
         entry = {
