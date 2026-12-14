@@ -15,3 +15,6 @@ owner = "owner"
 automation = "configured-automation"
 known = "known-contact"
 unknown = "untrusted-external"
+# A turn another Claude session started (SendMessage, a subagent hand-back): not the
+# owner, and whatever it relays may have been written by anyone (trust/mark_turn.py).
+peer = "untrusted-external"
