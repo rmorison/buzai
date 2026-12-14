@@ -450,16 +450,40 @@ run_tests_quietly() {
   fi
 }
 
-confirm_or_pause() {
-  local marker=".buzai/$1"; shift
-  [ -f "$marker" ] && return 0
-  printf '%s\n' "$*"
+# The connectors pause. Most owners want connectors, so Enter means "connected them,
+# carry on"; going without them takes a typed choice and says what is lost. A run with
+# no terminal stops here, as every manual pause does, with the marker to touch.
+connectors_pause() {
+  local marker=".buzai/setup-connectors-done"
+  if [ -f "$marker" ]; then
+    say "   ok — done earlier (add or remove connectors any time at claude.ai/settings/connectors)"
+    return 0
+  fi
+  say "   Connect the services you want the assistant to work with (Gmail, Google Calendar,"
+  say "   Drive, Docs, Slack, Todoist, Dropbox and others). In any browser, on any machine:"
+  say ""
+  say "       https://claude.ai/settings/connectors"
+  say ""
+  say "   Sign in to each one there. buzai ships trust-gate rules for the common ones, and"
+  say "   step 5 sets how cautious each is. Without connectors the assistant cannot read or"
+  say "   act on your mail, calendar or files: it can only chat and keep its own notes."
   if [ -t 0 ]; then
     local a=""
-    read -r -p "Done (or not needed)? [y/N] " a
-    case "$a" in y|Y) touch "$marker"; return 0 ;; esac
+    read -r -p "   Press Enter once they're connected (or type  skip  to go on without them): " a || a=""
+    case "$a" in
+      skip|SKIP|s|S)
+        touch "$marker"
+        say "   skipped — connect them any time, then run  make trust-levels"
+        return 0 ;;
+      ""|y|Y)
+        touch "$marker"
+        say "   ok — check they loaded with  /mcp  in a claude session here; make trust-check lists any without rules"
+        return 0 ;;
+    esac
+    say "   (not understood: setup stops here)"
   fi
-  pause_exit "(when finished:  touch $(checkout_display)/$marker  — or answer y here on the next run)"
+  pause_exit "(re-run  make setup  to continue — or, to record this step done by hand:
+ touch $(checkout_display)/$marker)"
 }
 
 # Optional, and never a pause: a non-interactive run (no TTY) skips it without a marker,
@@ -539,11 +563,8 @@ After \"Login successful\", leave Claude Code with  /exit  (or Ctrl-D twice).
 Details: docs/SETUP.md §3."
   fi
 
-  step "3/10 Managed connectors (manual pause #2 — optional)"
-  confirm_or_pause setup-connectors-done \
-"Enable the connectors you want at  https://claude.ai/settings/connectors  (browser,
-any machine), then classify them for the trust gate: docs/SETUP.md §4 and
-'cd $(checkout_display) && make trust-check'. Skip freely — you can add connectors any time."
+  step "3/10 Managed connectors (manual pause #2)"
+  connectors_pause
 
   step "4/10 Pinned Python venv"
   if [ -x .venv/bin/python ]; then
