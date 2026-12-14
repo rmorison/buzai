@@ -621,7 +621,18 @@ the checkout (step 9), so nothing you do to `~/buzai-assistant` — pull, re-clo
 reach them, and a lost host costs at most the unpushed tail. That is exactly the problem
 the private hub store fixed.
 
-Update in place instead. Normal case — as the `buzai` user, pull directly:
+Update in place instead. Normal case — as the `buzai` user, in the checkout:
+
+```bash
+make update
+```
+
+It refuses if you're on a branch other than `main` or have edited tracked files. Then it
+pulls with `--ff-only` (only tracked files change), runs `make test`, re-runs `make
+trust-install` (idempotent; picks up new hook defaults), restarts the service and waits
+for it to show LIVE. If the tests fail it stops before the restart and prints the
+`git reset --hard` command that goes back. The hooks run straight from the checkout, so
+the new gate code is already in force at that point. By hand, the core of it is:
 
 ```bash
 git -C ~/buzai-assistant pull --ff-only origin main     # only touches TRACKED files
@@ -640,9 +651,9 @@ sudo -u buzai git -C /home/buzai/buzai-assistant pull --ff-only origin main   # 
 Either way, `git pull` leaves all the untracked state above intact, so your gate stays
 wired and your audit log continues. (If you genuinely must re-clone, copy out
 `.claude/settings.json`, `audit/`, and `trust/config/*.local.toml` first, then restore
-them — the hub store needs nothing, since it is not in here.) After an update, **restart
-the Claude Code session** so any changed hook config takes effect — and re-run `make test`
-if the gate code changed.
+them — the hub store needs nothing, since it is not in here.) After a by-hand update, run
+`make test`, then `make service-restart` so the session reloads `CLAUDE.md` and any
+changed hook config. `make update` does both.
 
 ## Moving an existing install to ~/buzai-assistant
 
