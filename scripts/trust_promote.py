@@ -64,14 +64,21 @@ _NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 # Connector display names (`Google Calendar`) as recorded by trust-levels.
 _DISPLAY = re.compile(r"^[A-Za-z0-9 _.-]+$")
 
-# Words in a connector tool's name that mean it changes something. Matched against the
-# name's `_`/`-` separated words, so `list_shared_links` (shared) and `get_file_request`
-# are not caught, while `send_message`, `trash_file` and `complete-tasks` are.
-_CHANGE_WORDS = frozenset(
-    """add append apply archive assign batch cancel complete copy create delete draft edit
-    forward grant import insert invite label manage mark move patch post publish put remove
-    rename reorder reply reschedule respond restore send set share sign trash transform
-    uncomplete unlabel unmark untrash update upload write""".split()
+# Words in a connector tool's name that mean it changes something. A tool is "named like a
+# change" when its first word is one of _CHANGE_VERBS (`trash_file`, `complete-tasks`), or
+# any word is one of _ALWAYS_CHANGE (`slack_send_message`, where a server word comes
+# first). Reads such as `list_restore_events`, `get_draft` and `get_file_request` pass.
+# A backstop for a wrong classification, not the classification itself.
+_CHANGE_VERBS = frozenset(
+    (
+        "add append apply archive assign batch cancel complete copy create delete edit "
+        "forward grant import insert invite label manage mark move patch post publish put "
+        "remove rename reorder reply request reschedule respond restore send set share sign "
+        "trash transform uncomplete unlabel unmark untrash update upload write"
+    ).split()
+)
+_ALWAYS_CHANGE = frozenset(
+    "delete forward grant invite post publish reply send share trash upload write".split()
 )
 
 PLAIN_LEVEL = {
@@ -171,8 +178,8 @@ def looks_like_a_change(tool: str) -> bool:
     built-ins like Write are local and classified on purpose."""
     if not tool.startswith("mcp__"):
         return False
-    words = re.split(r"[_-]+", short_name(tool).lower())
-    return any(w in _CHANGE_WORDS for w in words)
+    words = [w for w in re.split(r"[_-]+", short_name(tool).lower()) if w]
+    return bool(words) and (words[0] in _CHANGE_VERBS or any(w in _ALWAYS_CHANGE for w in words))
 
 
 # --- the refusals ---------------------------------------------------------------------
@@ -392,7 +399,7 @@ def render(old_text: str, change: Change) -> str:
         if not any(
             (m := _HEADER.match(ln)) and m.group(1) == LEVELS_TABLE for ln in text.splitlines()
         ):
-            text = text.rstrip("\n") + "\n\n" + _LEVELS_COMMENT.rstrip("\n")
+            text = text.rstrip("\n") + "\n\n" + _LEVELS_COMMENT + f"[{LEVELS_TABLE}]\n"
         text = set_keys(text, LEVELS_TABLE, change.levels)
     return text
 
