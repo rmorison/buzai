@@ -138,6 +138,10 @@ otherwise carry no untrusted-content leg.
 | `always-gate.toml` | high-blast-radius classes + recipient-gated send classes |
 | `known-recipients.toml` | recipients that don't trip the new-recipient gate |
 
+The owner changes `policy.local.toml` with `make trust-levels`, `make trust-promote` and
+`make trust-demote`; `/trust-review` suggests promotions from the audit log but only
+prints the command. See `docs/TUNING.md`.
+
 ## Connector presets
 
 `connector-legs.toml` ships a catalog of conservative classifications for widely-used

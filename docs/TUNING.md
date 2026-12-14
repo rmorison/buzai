@@ -2,15 +2,118 @@
 
 The trust gate ships **strict**: almost everything asks for approval. That's deliberate —
 you should start by seeing what the assistant wants to do, then relax the gate for the
-actions you trust, at your own pace. This is how you tune it. All of it is plain
-configuration in `trust/config/`; no code. For the deeper reference see `trust/README.md`.
+actions you trust, at your own pace.
+
+**The assistant proposes; you run.** The assistant can suggest a change, but it never
+makes one: loosening the gate is always a command you run yourself, in your own
+terminal, from the checkout. Three commands cover almost all of it.
+
+## Pick a level per connector — `make trust-levels`
+
+```bash
+cd ~/buzai-assistant
+make trust-levels
+```
+
+For each connector with a preset (Gmail, Google Calendar, Google Drive, Todoist, Dropbox,
+Xero), it lists what the tools do and asks for a level:
+
+- **strict** — everything asks. The shipped default.
+- **balanced** — reads run without asking. Changes others can see (creating events,
+  adding tasks, writing files) still ask.
+- **relaxed** — reads run without asking. Changes others can see run and tell you
+  afterwards. A send to someone not on your known-recipients list still asks, when the
+  tool names its recipient in a `to`, `cc`, `bcc`, `recipient(s)` or `channel` field.
+  Recipients in any other field (event attendees, for example) are not checked, so
+  pick balanced for a connector where that matters.
+
+Press Enter to keep a connector's current level; skip the ones you haven't connected.
+It shows the level you chose last time, and you can re-run it whenever you like. `make
+setup` offers it once, as an optional step after the connectors pause; skipping leaves
+everything strict.
+
+At every level, the always-gate list still asks: deletes, share links, money, new
+recipients, granting access. A tool the presets don't classify keeps asking too.
+
+## Ask what could stop asking — `/trust-review`
+
+In a session, type **`/trust-review`**. The assistant reads the audit log and lists what
+the gate keeps asking about, for example:
+
+```
+1. Google Calendar: list_events (reads) — the gate asked 14 times since 2026-12-08.
+   After the change it will run without asking.
+   To stop asking, run this yourself, in your own terminal:
+       cd ~/buzai-assistant
+       make trust-promote CLASS=google_calendar_read LEVEL=auto TOOLS=mcp__claude_ai_Google_Calendar__list_events
+```
+
+The counts are times the gate **asked**. The log doesn't record what you answered, so
+promote only what you remember approving every time. The assistant prints the command and
+stops there; it never runs it and never edits the trust config. Bash and the always-gate
+list are never suggested. `make trust-review` prints the same list in a terminal.
+
+## Change one thing — `make trust-promote` / `make trust-demote`
+
+```bash
+make trust-promote CLASS=google_calendar_read LEVEL=auto TOOLS=mcp__claude_ai_Google_Calendar__list_events
+make trust-demote  CLASS=google_calendar_read            # back to review (asks)
+```
+
+- `CLASS` — the action class to change. `TOOLS=a,b,c` (optional) puts those tools in it
+  first.
+- `LEVEL` — `auto` (runs without asking), `notify` (runs, then tells you), or `review`
+  (asks).
+- `YES=1` skips the confirmation. Without a terminal and without `YES=1`, it refuses.
+
+`trust-promote` says what will change in plain words ("Google Calendar reads
+(get_event, list_events) will run without asking.") and asks before it writes. It
+refuses, whatever the command line says:
+
+- a class on the always-gate list, or a tool bound to one;
+- a level other than `auto`, `notify` or `review`;
+- a tool with no classification in `connector-legs.toml` (the gate keeps asking for those
+  anyway);
+- a tool classified as a read whose name says it changes something (`send_message`): fix
+  its classification first.
+
+`trust-demote` only tightens (to `review` by default, or `notify`), and needs no
+confirmation.
+
+Both write `trust/config/policy.local.toml`, keeping what's already there and your
+comments. They keep a dated backup beside it (`policy.bak-<time>.local.toml`, gitignored),
+run the `make trust-check` validation, and put the backup back if that fails.
+
+## A sane tuning path
+
+1. **Start strict** (the shipped defaults). Run the [`TRY-IT.md`](TRY-IT.md) experiments and
+   a day or two of real use; watch what asks.
+2. **Pick a level per connector** with `make trust-levels` once you know which ones you
+   use.
+3. **Run `/trust-review`** now and then, and run the commands it prints for the things
+   you always approve — one class at a time.
+4. **Add trusted recipients** as they come up.
+5. **Leave the always-gate list alone** unless you have a specific irreversible action to
+   add. The whole point is that some things should always pause for a human.
+6. **Check the audit log** (`make audit`) after changes to confirm the gate is doing what
+   you expect — see [`TRY-IT.md`](TRY-IT.md) §6.
+
+Promotions are reversible: `make trust-demote`, or `make trust-levels` back to strict.
+
+## Reference: the configuration files
+
+Everything above writes plain configuration in `trust/config/`; you can also edit it by
+hand. For the deeper reference see `trust/README.md`.
 
 > **Keep your tuning personal and gitignored.** Every config file has a `*.local.toml`
 > companion (e.g. `policy.local.toml`) that is **gitignored** and overrides the shipped
 > defaults. Put *your* promotions and recipients there, not in the tracked files — so your
 > personal trust choices never get shared or overwritten by an update.
+>
+> The assistant can't change these files for you: an edit from a session that has read
+> untrusted content is denied, and any other edit always asks. Make the change yourself.
 
-## The standing policy — auto / notify / review
+### The standing policy — auto / notify / review
 
 `trust/config/policy.toml` decides, per kind of action, whether it runs silently, runs and
 tells you, or asks first:
@@ -19,8 +122,8 @@ tells you, or asks first:
 - **`notify`** — act, then report what it did with an undo affordance.
 - **`auto`** — act silently, logged to the audit trail.
 
-As you gain confidence in a recurring action, promote it. For example, in
-`policy.local.toml`:
+As you gain confidence in a recurring action, promote it — with `make trust-promote`, or
+by hand in `policy.local.toml`:
 
 ```toml
 [classes]
@@ -30,18 +133,25 @@ sheet_append = "notify"
 create_task  = "auto"
 ```
 
+A class matches exact names. `[classes_of]` puts tools into a class (`"<tool>" = "<class>"`);
+a tool without an entry is its own class. `make trust-levels` records your choices in a
+`[connector_levels]` table; the gate ignores that table, it's there so the next run can
+show what you picked.
+
 Read-only inspection of your own workspace already ships as `auto` (it doesn't prompt for
 reads), which matches Claude Code's normal behavior — but those reads still count toward
 the trifecta, so a later risky combination is still caught.
 
-## Classifying your connectors
+### Classifying your connectors
 
 The gate only reasons correctly about a connector if it knows what that connector's tools
 **touch**. `trust/config/connector-legs.toml` maps each tool to its trifecta "legs"
 (`private_read`, `untrusted_content`, `external_send`). It ships:
 
 - **Active** presets for the common managed connectors (Gmail, Calendar, Drive, Todoist,
-  Dropbox), with their real tool names.
+  Dropbox, Xero), with their real tool names. Each carries a `read_tools` list: the tools
+  known to change nothing. The gate ignores it; `make trust-levels` uses it to name the
+  reads it promotes, and a tool not on it keeps asking.
 - **Commented** presets for ~13 directory connectors (Slack, Notion, GitHub, …). To enable
   one: add the connector, run `/mcp` to read its **real** tool names, then uncomment its
   block and fix the `match` patterns to those names.
@@ -58,14 +168,14 @@ If you connect something the catalog doesn't cover, the gate still protects you 
 unclassified tool simply **asks** every time. Classifying it just gives it the right
 behavior (and lets you promote it).
 
-## Always-gate — actions that must always ask
+### Always-gate — actions that must always ask
 
 `trust/config/always-gate.toml` is a short list of high-blast-radius action classes that
 **always** require approval, regardless of tier or any policy promotion: money movement,
 new-recipient sends, destructive deletes, share-links, granting new access. These can't be
 promoted away — that's the point. Add your own irreversible operations here.
 
-## Known recipients — stop gating sends to people you trust
+### Known recipients — stop gating sends to people you trust
 
 A send to a **new** recipient always asks (so injected content can't quietly reach a new
 address). Once you've confirmed a recipient is safe, add them to
@@ -78,17 +188,3 @@ recipients = ["teammate@example.com", "myself@example.com"]
 
 The known-recipients file is itself protected — the assistant can't pre-seed it to dodge
 the gate.
-
-## A sane tuning path
-
-1. **Start strict** (the shipped defaults). Run the [`TRY-IT.md`](TRY-IT.md) experiments and
-   a day or two of real use; watch what asks.
-2. **Promote the boring stuff** to `notify`, then `auto`, in `policy.local.toml` — one
-   action class at a time, only after you've seen it behave.
-3. **Add trusted recipients** as they come up.
-4. **Leave the always-gate list alone** unless you have a specific irreversible action to
-   add. The whole point is that some things should always pause for a human.
-5. **Check the audit log** (`audit/audit.jsonl`) after changes to confirm the gate is doing
-   what you expect — see [`TRY-IT.md`](TRY-IT.md) §6.
-
-Promotions are reversible: tighten anything back to `review` the moment it surprises you.
