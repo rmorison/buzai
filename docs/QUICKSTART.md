@@ -38,12 +38,23 @@ curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | ba
 (Remote host with your keys copied? `ssh buzai@<host>` gets you there too.)
 
 That fetches the repo to `~/buzai-assistant` and runs **`make setup`**, which probes each
-step, skips what's done, and **pauses only at the three manual steps** — do each,
-then re-run `make setup` (it resumes where you left off):
+step, skips what's done, and **pauses only at the three manual steps**.
 
-1. **Sign in** — `make setup` stops and tells you to run `make auth`: pick
-   **"1. Claude account with subscription"**, open the printed URL in your browser,
-   paste the code back. ([SETUP.md §3](SETUP.md))
+The one-liner runs in a shell of its own, so when setup pauses, yours is still in your
+home directory. Every `make` command below runs from the checkout, so change into it
+first:
+
+```bash
+cd ~/buzai-assistant
+```
+
+Then, at each pause, do the step and re-run `make setup` (it resumes where you left
+off):
+
+1. **Sign in** — `make setup` stops and tells you to run `make auth`. Trust the folder
+   (it's your own checkout), pick **"1. Claude account with subscription"**, open the
+   printed URL in your browser, paste the code back, then leave with `/exit`.
+   ([SETUP.md §3](SETUP.md))
 2. **Connectors** *(optional — skip freely)* — enable what you want at
    [claude.ai/settings/connectors](https://claude.ai/settings/connectors), then
    `make trust-check` classifies them against the gate. ([SETUP.md §4](SETUP.md))
