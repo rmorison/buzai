@@ -530,6 +530,26 @@ class TestServiceInstallPointsTheUnitAtItsCheckout(unittest.TestCase):
         self.install(self.checkout("buzai-assistant"))
         self.assertIn("--user daemon-reload", self.calls.read_text())
 
+    # Issue #45. Inside `make setup` the reminder read as a task left over: setup has
+    # checked the consent and starts the service next, and the bootstrap enabled linger.
+    def test_by_hand_it_reminds_about_consent(self):
+        _, out = self.install(self.checkout("buzai-assistant"))
+        self.assertIn("make prime-consent", out)
+        self.assertIn("make service-start", out)
+
+    def test_it_never_tells_the_account_to_enable_linger(self):
+        # `loginctl enable-linger` needs root, which the service account does not have
+        _, out = self.install(self.checkout("buzai-assistant"))
+        self.assertNotIn("enable-linger", out)
+        self.assertIn("enabled by the host bootstrap", out)
+
+    def test_from_setup_it_prints_no_reminder(self):
+        _, out = self.install(self.checkout("buzai-assistant"), "FROM_SETUP=1")
+        self.assertNotIn("prime-consent", out)
+        self.assertNotIn("service-start", out)
+        self.assertNotIn("linger", out)
+        self.assertIn("installed", out)
+
 
 if __name__ == "__main__":
     unittest.main()

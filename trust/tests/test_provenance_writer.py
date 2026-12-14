@@ -1,9 +1,11 @@
 """U1: tests for the per-turn provenance writer (write_provenance + mark_turn)."""
 
+import io
 import json
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 
 from trust import mark_turn
@@ -102,7 +104,10 @@ class TestMarkTurnEntryPoint(unittest.TestCase):
         blocker = Path(self._tmp.name) / "blocker"
         blocker.write_text("i am a file, not a dir")
         os.environ["BUZAI_PROVENANCE_FILE"] = str(blocker / "provenance.json")
-        self.assertEqual(mark_turn.main(), 1)
+        # the message is expected; captured so a passing run does not print it
+        with redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(mark_turn.main(), 1)
+        self.assertIn("could not write provenance", err.getvalue())
 
 
 if __name__ == "__main__":

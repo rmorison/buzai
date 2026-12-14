@@ -169,3 +169,44 @@ If (a) runs but (b) says *"Failed to connect to bus"*, the login-file write is m
 for this user (or landed in a file the login shell never reads — check which of
 `.bash_profile`/`.bash_login`/`.profile` exists) — standing up a *second* account is
 the usual place it gets skipped.
+
+## Removing an install
+
+From any sudo-capable account on the host:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | sudo bash -s -- --uninstall
+```
+
+From a clone, `make uninstall` runs the same thing under a single `sudo`, so you are
+asked for your password once. Override the account name with `BUZAI_USER=<name>`.
+
+It removes the `buzai` account and everything it holds: its home (the checkout in
+`~/buzai-assistant`, its Claude credentials, and the hub store if it lives there), its
+user service, and linger. In order, it:
+
+1. Checks that the account is one buzai set up: it refuses root, system accounts, the
+   account running the uninstall, members of admin groups, and any account without a
+   sign of a buzai install (the bootstrap's line in its login file, a checkout, or the
+   service unit). A mistyped `BUZAI_USER` therefore can't remove a person's account.
+2. Checks the hub store. It finds the store the way the instance does (as the
+   account, through its checkout, with the unit's `BUZAI_HUBS_DIR`) and refuses if the
+   store holds anything its remote does not: commits not pushed, files not committed,
+   or no remote at all. It also refuses if it cannot check. Push first (as `buzai`:
+   `make hub-push`), or set `BUZAI_UNINSTALL_DISCARD_HUBS=1` to discard that work. It
+   never touches any remote.
+3. Asks you to confirm, naming what it will remove: type the account name. It reads
+   the answer from your terminal, so it works through `curl | sudo bash`. With no
+   terminal it refuses; `BUZAI_UNINSTALL_YES=1` skips the question.
+4. Stops everything the account runs: disables linger, stops the service, ends the
+   account's login sessions, sends SIGTERM, and after 5 seconds SIGKILL to whatever is
+   left (an open `sudo -u buzai -i` shell ignores SIGTERM). It then waits until no
+   process of the account remains, and stops with an error, removing nothing, if that
+   takes more than 10 seconds.
+5. Removes the account with `userdel -r`.
+6. Verifies that no account, group, home, linger file or runtime directory is left,
+   and names anything that is.
+
+Remote Control environments the instance registered stay listed at
+[claude.ai/code](https://claude.ai/code) until you remove them there. So does the hub
+store's private remote, if it had one: delete that at its host if you no longer want it.

@@ -30,8 +30,8 @@ UNIT    := $(SYSTEMD_USER)/claude-remote.service
 
 # `audit` MUST be .PHONY — a live workspace has an `audit/` directory, and without this
 # Make would treat the target as a satisfied file and skip the recipe.
-.PHONY: help bootstrap setup claude-install venv test trust-install trust-check trust-promote \
-        trust-demote trust-levels trust-review hub-init \
+.PHONY: help bootstrap uninstall setup claude-install venv test trust-install trust-check \
+        trust-promote trust-demote trust-levels trust-review hub-init \
         hub-remote-check hub-push hub-review liveness audit doctor smoke env-url auth \
         prime-consent service-install service-start service-stop service-restart \
         service-status lint dev
@@ -44,6 +44,15 @@ help: ## Show this help
 
 bootstrap: ## Host bootstrap (root phase of install.sh): create service user, linger, XDG wiring — needs sudo
 	sudo $(if $(BUZAI_COPY_SSH_KEYS),BUZAI_COPY_SSH_KEYS=$(BUZAI_COPY_SSH_KEYS)) BUZAI_USER=$(or $(BUZAI_USER),buzai) bash install.sh
+
+# One sudo for the whole removal: sudo-rs asks for the password again for each `sudo` on
+# a command line, so a cleanup written as several prompts repeatedly. Only the variables
+# that were set are passed on.
+uninstall: ## Remove the service account, its home and its service (asks first) — needs sudo
+	sudo BUZAI_USER=$(or $(BUZAI_USER),buzai) \
+	  $(if $(BUZAI_UNINSTALL_YES),BUZAI_UNINSTALL_YES=$(BUZAI_UNINSTALL_YES)) \
+	  $(if $(BUZAI_UNINSTALL_DISCARD_HUBS),BUZAI_UNINSTALL_DISCARD_HUBS=$(BUZAI_UNINSTALL_DISCARD_HUBS)) \
+	  bash install.sh --uninstall
 
 setup: ## Drive the whole setup; probes skip done steps, pauses only at the 3 manual ones (re-run to resume)
 	bash install.sh --setup
@@ -129,8 +138,15 @@ ifeq ($(notdir $(WORKDIR)),buzai)
 	@echo "  by its directory name, so it looks the same as a dev checkout of the repo on this host."
 	@echo "  See docs/SETUP.md, 'Moving an existing install to ~/buzai-assistant'."
 endif
+# `make setup` passes FROM_SETUP=1: it has already checked the consent and starts the
+# service next, so the reminder would read as a task left over. Linger is not mentioned:
+# the root-phase bootstrap enables it, and `loginctl enable-linger` needs root, which
+# the service account does not have.
+ifeq ($(FROM_SETUP),)
 	@echo "Remote Control needs a one-time 'make prime-consent' (the #1 trap) done BEFORE"
-	@echo "'make service-start' — do it now if you haven't. Then: make service-start  +  loginctl enable-linger $$USER"
+	@echo "'make service-start' — do it now if you haven't. Then: make service-start"
+	@echo "(Linger, which keeps the service running after you log out, is enabled by the host bootstrap.)"
+endif
 
 service-start: ## Enable + start the service now and on boot
 	systemctl --user enable --now claude-remote

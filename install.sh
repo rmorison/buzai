@@ -20,6 +20,12 @@
 #     and hands off to `make setup`, which drives the rest and pauses only at
 #     the inherently manual steps (auth login, connector OAuth, consent prime).
 #
+#   UNINSTALL (root, from any sudo-capable account; `make uninstall` from a clone):
+#       curl -fsSL https://raw.githubusercontent.com/rmorison/buzai/main/install.sh | sudo bash -s -- --uninstall
+#     Removes the service account, its home (checkout, credentials, a hub store kept
+#     there), its user service and linger, after asking. Refuses while the hub store
+#     holds work its remote does not have. Never touches any remote.
+#
 # Prefer to read before you run? The whole flow is plain `make` verbs — clone the
 # repo and run `make bootstrap` (root steps) / `make setup` (user steps) yourself.
 #
@@ -31,6 +37,8 @@
 #   BUZAI_COPY_SSH_KEYS=1          root phase: copy the admin's authorized_keys into the
 #                                  account, for ssh on a remote install   (default: 0)
 #   BUZAI_ALLOW_ADMIN_INSTALL=1    user phase: allow install into a sudo-capable account
+#   BUZAI_UNINSTALL_YES=1          uninstall: do not ask for confirmation
+#   BUZAI_UNINSTALL_DISCARD_HUBS=1 uninstall: remove even if hub work is not on its remote
 #
 # Update/upgrade of an existing install is out of scope for now: the user phase
 # refuses to overwrite an existing non-empty workspace that isn't a git checkout.
@@ -164,7 +172,11 @@ print_next_steps() {
     say "    curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | BUZAI_REF=${BUZAI_REF} bash"
   fi
   say ""
-  say "(or: git clone ${BUZAI_REPO}.git ~/buzai-assistant && cd ~/buzai-assistant && make setup)"
+  # The fallback must fetch the same ref, or it installs main onto an account
+  # bootstrapped from a branch.
+  local branch_arg=""
+  [ "$BUZAI_REF" = "main" ] || branch_arg="--branch ${BUZAI_REF} "
+  say "(or: git clone ${branch_arg}${BUZAI_REPO}.git ~/buzai-assistant && cd ~/buzai-assistant && make setup)"
   say ""
   if [ -n "$ssh_ready" ]; then
     say "Optional, for later sessions: from a machine whose key was listed above,"
@@ -325,6 +337,12 @@ Remote Control picker can tell the deployment from a dev checkout of the repo. N
       say "   cloning $BUZAI_REPO ($BUZAI_REF)"
       git clone --depth 1 --branch "$BUZAI_REF" "$BUZAI_REPO.git" "$BUZAI_WORKDIR" 2>/dev/null \
         || git clone --depth 1 --branch "$BUZAI_REF" "$BUZAI_REPO" "$BUZAI_WORKDIR"
+      # A --depth/--branch clone never records origin/HEAD, and Remote Control reads it to
+      # tag sessions with a branch: without it every start warns about "default-branch
+      # evidence". `-a` asks the remote for its default branch; on a main install that
+      # sets origin/HEAD. A branch clone fetches only that branch, so there is no
+      # origin/main to point at and this fails, quietly, changing nothing. Best effort.
+      git -C "$BUZAI_WORKDIR" remote set-head origin -a >/dev/null 2>&1 || true
     else
       say "   git not found — fetching tarball"
       mkdir -p "$BUZAI_WORKDIR"
@@ -415,6 +433,21 @@ unit_serves_this_checkout() {
   local dir
   dir="$(unit_workdir)"
   [ -n "$dir" ] && [ "$(cd "$dir" 2>/dev/null && pwd -P)" = "$(pwd -P)" ]
+}
+
+# Step 5. Several tests feed the gate bad input on purpose, and a full transcript of the
+# suite reads as a broken install to an owner who sees FAIL in it. Capture the output,
+# print one line when it passes, and all of it when it does not. `make test` itself stays
+# verbose for developers. The command is an argument so a test can hand in a stub.
+run_tests_quietly() {
+  local out counts
+  if out="$("$@" 2>&1)"; then
+    counts="$(printf '%s\n' "$out" | awk '/^Ran [0-9]+ tests? in /{c = c (c ? " + " : "") $2} END{print c}')"
+    say "   ok — ${counts:-all} tests passed"
+  else
+    printf '%s\n' "$out"
+    fail "the test suite failed (full output above) — setup stopped. Run 'make test' to see it again."
+  fi
 }
 
 confirm_or_pause() {
@@ -523,7 +556,7 @@ any machine), then classify them for the trust gate: docs/SETUP.md §4 and
   offer_trust_levels
 
   step "6/10 Test suite"
-  make test
+  run_tests_quietly make test
 
   step "7/10 Trust gate wiring"
   if grep -qs 'trust/bin/gate' .claude/settings.json; then
@@ -565,7 +598,9 @@ If this checkout is the one to deploy:  make service-install && make service-res
 Moved from ~/buzai? docs/SETUP.md, \"Moving an existing install to ~/buzai-assistant\""
     say "   ok — unit installed for this checkout"
   else
-    make service-install
+    # FROM_SETUP silences service-install's consent reminder: step 7 checked it, and
+    # the service is started on the next line.
+    make service-install FROM_SETUP=1
   fi
   if systemctl --user is-active --quiet claude-remote; then
     say "   ok — service active"
@@ -579,6 +614,14 @@ Moved from ~/buzai? docs/SETUP.md, \"Moving an existing install to ~/buzai-assis
     say ""
     say "Setup complete. First use: attach from claude.ai/code or the Claude mobile app's"
     say "Code tab, signed into the SAME account — the session appears by account discovery."
+    say ""
+    say "Things to try first (each read asks for approval: pick 'Allow once', never"
+    say "'don't ask again'):"
+    say "  \"What's on my calendar today?\""
+    say "  \"Remember that <something you want it to know>.\"   (needs 'make hub-init' once)"
+    say "  \"What changed?\"   — review what it recorded, approve or reject by number"
+    say "A short first session: docs/GETTING-STARTED.md"
+    say ""
     say "Then verify end to end, from the checkout:  cd $(checkout_display) && make smoke"
     say "(and docs/SMOKE-TEST.md)."
   else
@@ -589,10 +632,249 @@ More: docs/TROUBLESHOOTING.md"
   fi
 }
 
+# ------------------------------------------------------------- uninstall phase
+# `curl … | sudo bash -s -- --uninstall`, or `make uninstall`. Removes the service
+# account and everything in its home: the checkout, the hub store if it lives there,
+# credentials, the user service. Doing this by hand failed three ways: userdel refused
+# while the account's processes were still exiting (pkill signals, it does not wait), the
+# procps on some hosts has no `pkill -w`, and an open `sudo -u buzai -i` shell ignores
+# SIGTERM, so a wait loop with no bound hung forever. It never touches any remote.
+
+# Run a command as the account. A function so the tests can stand in for it.
+as_account() {
+  local user="$1"
+  shift
+  runuser -u "$user" -- "$@"
+}
+
+# The things that make an account the wrong one to delete. Removing a home cannot be
+# undone, and BUZAI_USER is one typo away from the owner's own account.
+uninstall_refuses_account() {
+  local user="$1" home="$2" f found=""
+  if [ "$(id -u "$user")" -eq 0 ]; then
+    fail "'$user' is root — refusing to remove it"
+  fi
+  if [ "$(id -u "$user")" -lt 1000 ]; then
+    fail "'$user' is a system account (uid below 1000), which a buzai service account never is — refusing to remove it"
+  fi
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" = "$user" ]; then
+    fail "'$user' is the account running this uninstall — refusing to remove it"
+  fi
+  if id -nG "$user" | tr ' ' '\n' | grep -qxE 'sudo|wheel|admin|google-sudoers'; then
+    fail "'$user' is in an admin group, which a buzai service account never is — refusing to remove it"
+  fi
+  # BUZAI_USER is one typo from a person's account, and with BUZAI_UNINSTALL_YES=1 nothing
+  # else stands between the typo and their home. Remove only an account buzai set up: the
+  # bootstrap's login-file line (present even before setup), a checkout, or the unit.
+  for f in "$home/.config/systemd/user/claude-remote.service" \
+    "$home/buzai-assistant/install.sh" "$home/buzai/install.sh"; do
+    [ -e "$f" ] && found=1
+  done
+  for f in "$home/.bash_profile" "$home/.bash_login" "$home/.profile"; do
+    grep -qsF '# wire the per-user systemd bus for `systemctl --user`' "$f" && found=1
+  done
+  [ -n "$found" ] || fail "'$user' shows no sign of a buzai install (no bootstrap line in its login file, no checkout, no claude-remote unit) — refusing to remove it"
+}
+
+# Would removing the home lose hub work? Asked the way the project answers it: as the
+# account, through its own checkout (scripts/hub_paths.py), with the BUZAI_HUBS_DIR the
+# unit sets, since that is where the override belongs. Then the durability readers the
+# service preflight uses, plus git's own count of commits on no remote branch.
+# Exit 0: nothing would be lost. 3: something would (listed). Anything else: can't tell.
+hub_unpushed_check() {
+  local user="$1" home="$2" workdir hubs_env
+  workdir="$(HOME="$home" unit_workdir)"
+  [ -n "$workdir" ] || workdir="$home/buzai-assistant"
+  hubs_env="$(sed -n 's/^[[:space:]]*Environment[[:space:]]*=[[:space:]]*BUZAI_HUBS_DIR=//p' \
+    "$home/.config/systemd/user/claude-remote.service" 2>/dev/null | tail -n 1)"
+  case "$hubs_env" in "%h"/*) hubs_env="$home/${hubs_env#%h/}" ;; esac
+  if [ ! -x "$workdir/.venv/bin/python" ] || [ ! -f "$workdir/scripts/hub_paths.py" ]; then
+    if [ -z "$hubs_env" ] && [ ! -e "$home/hubs" ]; then
+      say "   hub store: none at $home/hubs"
+      return 0
+    fi
+    say "   hub store: cannot check it — there is no checkout with a venv at $workdir to ask"
+    return 2
+  fi
+  (cd / && as_account "$user" env HOME="$home" BUZAI_HUBS_DIR="$hubs_env" \
+    "$workdir/.venv/bin/python" - "$workdir") <<'PYEOF'
+import sys
+from datetime import UTC, datetime
+
+sys.path.insert(0, sys.argv[1])
+from scripts.hub_init import git
+from scripts.hub_paths import HubPathError, hub_dir
+from scripts.secrets_preflight import (
+    backlog_warning,
+    dirty_warning,
+    inspect_hub,
+    stale_remote_warning,
+)
+
+try:
+    location = hub_dir()
+except HubPathError as e:
+    print(f"   hub store: cannot resolve it: {e}")
+    sys.exit(2)
+hub = location.path
+print(f"   hub store: {location}")
+state = inspect_hub(hub)
+now = datetime.now(UTC)
+problems = []
+if state.exists and not state.is_repo and any(hub.iterdir()):
+    problems.append(f"{hub} holds files but is not a git repository, so none of it is off-box")
+if state.is_repo:
+    found = (
+        stale_remote_warning(hub, state, now, 0),
+        backlog_warning(state, now),
+        dirty_warning(hub, state),
+    )
+    problems += [w for w in found if w]
+    if state.inspect_error:
+        problems.append(f"cannot read the hub store: {state.inspect_error}")
+    if state.remotes:
+        r = git(["-C", str(hub), "rev-list", "--count", "--branches", "--not", "--remotes"])
+        if r.returncode != 0:
+            problems.append(f"cannot count unpushed commits in {hub}: {r.stderr.strip()}")
+        elif int(r.stdout.strip() or 0) > 0:
+            problems.append(
+                f"{r.stdout.strip()} commit(s) in {hub} are on no remote branch; "
+                "`make hub-push` pushes them"
+            )
+for problem in problems:
+    print(f"     - {problem}")
+sys.exit(3 if problems else 0)
+PYEOF
+}
+
+# Ask before removing anything. The script usually arrives on a pipe (curl | sudo bash),
+# so stdin is the script itself and the answer is read from the terminal. With no
+# terminal and no BUZAI_UNINSTALL_YES=1 there is nobody to ask, so it refuses.
+confirm_uninstall() {
+  local user="$1" home="$2" answer=""
+  say "This removes the account '$user' and everything it holds:"
+  say "   - its home, $home: the checkout, its Claude credentials, and the hub store"
+  say "     if it lives there"
+  say "   - its user service (claude-remote) and linger"
+  say "   Nothing is removed from any remote, or from claude.ai/code."
+  if [ "${BUZAI_UNINSTALL_YES:-0}" = "1" ]; then
+    say "   BUZAI_UNINSTALL_YES=1 — not asking"
+    return 0
+  fi
+  if ! { : </dev/tty; } 2>/dev/null; then
+    fail "no terminal to confirm on, so nothing was removed. To remove '$user' without being asked, set BUZAI_UNINSTALL_YES=1."
+  fi
+  printf "Type the account name to remove it: " >/dev/tty
+  read -r answer </dev/tty || answer=""
+  [ "$answer" = "$user" ] || fail "not confirmed — nothing was removed"
+}
+
+# Wait up to $2 seconds until no process of the account remains. Polls rather than trust
+# a signal to have landed, and is bounded: an interactive shell ignores SIGTERM.
+wait_for_no_processes() {
+  local user="$1" seconds="$2" i=0
+  while pgrep -u "$user" >/dev/null 2>&1; do
+    [ "$i" -lt "$seconds" ] || return 1
+    sleep 1
+    i=$((i + 1))
+  done
+}
+
+# Stop everything the account runs: the service first, so it exits the way it is meant
+# to, then its login sessions, then whatever is left — SIGTERM, then SIGKILL.
+stop_account() {
+  local user="$1" uid="$2"
+  loginctl disable-linger "$user" >/dev/null 2>&1 || true
+  if [ -d "/run/user/$uid" ]; then
+    as_account "$user" env XDG_RUNTIME_DIR="/run/user/$uid" \
+      systemctl --user stop claude-remote >/dev/null 2>&1 || true
+  fi
+  loginctl terminate-user "$user" >/dev/null 2>&1 || true
+  pkill -TERM -u "$user" >/dev/null 2>&1 || true
+  if ! wait_for_no_processes "$user" 5; then
+    say "   processes: still running after SIGTERM (an open shell ignores it) — sending SIGKILL"
+    pkill -KILL -u "$user" >/dev/null 2>&1 || true
+    wait_for_no_processes "$user" 10 \
+      || fail "processes of '$user' are still running after SIGKILL, so nothing was removed. See them with: ps -u $user"
+  fi
+  say "   processes: none left"
+}
+
+# What is left after userdel. Each check names what it found, so a partial removal says
+# what to clean up rather than just "failed".
+verify_removed() {
+  local user="$1" uid="$2" home="$3" left="" i
+  if getent passwd "$user" >/dev/null 2>&1; then left="$left
+   - the account '$user'"; fi
+  if getent group "$user" >/dev/null 2>&1; then left="$left
+   - the group '$user' (another account may still use it: getent group $user)"; fi
+  if [ -e "$home" ]; then left="$left
+   - the home $home"; fi
+  if [ -e "/var/lib/systemd/linger/$user" ]; then left="$left
+   - linger (/var/lib/systemd/linger/$user)"; fi
+  # systemd removes the runtime dir once the account's last session is gone: allow a moment
+  for i in 1 2 3 4 5; do
+    [ -e "/run/user/$uid" ] || break
+    sleep 1
+  done
+  if [ -e "/run/user/$uid" ]; then left="$left
+   - the runtime dir /run/user/$uid"; fi
+  if [ -n "$left" ]; then
+    fail "removed what it could of '$user', but this is still here:$left"
+  fi
+  say "   verified: no account, group, home, linger or runtime dir left for '$user'"
+}
+
+# The hub check's verdict, turned into go or stop. Unpushed work, or a store that could
+# not be checked, stops the uninstall unless BUZAI_UNINSTALL_DISCARD_HUBS=1 says to
+# discard it.
+hub_check_allows_removal() {
+  local user="$1" rc="$2" why
+  [ "$rc" -eq 0 ] && return 0
+  why="the hub store holds work that is not on its remote (listed above)"
+  [ "$rc" -eq 3 ] || why="the hub store could not be checked for unpushed work"
+  if [ "${BUZAI_UNINSTALL_DISCARD_HUBS:-0}" = "1" ]; then
+    say "   $why — BUZAI_UNINSTALL_DISCARD_HUBS=1, removing anyway"
+    return 0
+  fi
+  fail "$why. Removing the account deletes it for good, so nothing was removed.
+Push it first (as $user: make hub-push), or re-run with BUZAI_UNINSTALL_DISCARD_HUBS=1 to discard it."
+}
+
+uninstall_phase() {
+  local user="$1" uid home rc=0
+  say "== buzai uninstall — service account: $user =="
+  if ! id -u "$user" >/dev/null 2>&1; then
+    say "   no account named '$user' — nothing to remove"
+    return 0
+  fi
+  uid="$(id -u "$user")"
+  home="$(getent passwd "$user" | cut -d: -f6)"
+  uninstall_refuses_account "$user" "$home"
+
+  hub_unpushed_check "$user" "$home" || rc=$?
+  hub_check_allows_removal "$user" "$rc"
+  confirm_uninstall "$user" "$home"
+  stop_account "$user" "$uid"
+  # userdel can exit nonzero for things that are not failures (no mail spool, say);
+  # what is actually left is what verify_removed reports.
+  userdel -r "$user" 2>&1 | sed 's/^/   userdel: /' || true
+  verify_removed "$user" "$uid" "$home"
+  say ""
+  say "Removed '$user'. Remote Control environments this instance registered stay listed at"
+  say "claude.ai/code until you remove them there. The hub store's remote, if it had one,"
+  say "is untouched."
+}
+
 # ---------------------------------------------------------------------- entry
 case "${1:-}" in
   --setup)
     setup_phase
+    ;;
+  --uninstall)
+    [ "$(id -u)" -eq 0 ] \
+      || fail "--uninstall needs root:  curl -fsSL ${BUZAI_REPO}/raw/${BUZAI_REF}/install.sh | sudo bash -s -- --uninstall"
+    uninstall_phase "$BUZAI_USER"
     ;;
   *)
     if [ "$(id -u)" -eq 0 ]; then

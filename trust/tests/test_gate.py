@@ -7,11 +7,18 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from trust import audit, hook, legstate
 from trust.config_loader import DEFAULT_CONFIG_DIR
 from trust.gate import GateConfig, gate
 from trust.model import Decision
+
+# The owner's gitignored tuning (policy.local.toml and friends) lives beside the shipped
+# config. These tests pin the shipped defaults, so they never read it: `make trust-check`
+# runs this suite on a live instance, and a legitimate promotion (calendar reads set to
+# auto, as docs/GETTING-STARTED.md walks through) must not fail the gate's self-test.
+OWNER_OVERRIDES = shutil.ignore_patterns("*.local.toml")
 
 
 class GateTestBase(unittest.TestCase):
@@ -37,7 +44,7 @@ class GateTestBase(unittest.TestCase):
     def fixture_config(self, policy_overrides=None, known=None):
         """Copy shipped config to a temp dir, optionally overriding policy/known."""
         cdir = self.root / "config"
-        shutil.copytree(DEFAULT_CONFIG_DIR, cdir)
+        shutil.copytree(DEFAULT_CONFIG_DIR, cdir, ignore=OWNER_OVERRIDES)
         if policy_overrides is not None:
             (cdir / "policy.toml").write_text(policy_overrides)
         if known is not None:
@@ -45,6 +52,11 @@ class GateTestBase(unittest.TestCase):
         return cdir
 
     def cfg(self, config_dir=None):
+        """Gate config over the given dir, or over the shipped defaults alone."""
+        if config_dir is None:
+            config_dir = self.root / "shipped-config"
+            if not config_dir.exists():
+                shutil.copytree(DEFAULT_CONFIG_DIR, config_dir, ignore=OWNER_OVERRIDES)
         return GateConfig(
             config_dir=config_dir, state_dir=str(self.state_dir), audit_dir=str(self.audit_dir)
         )
@@ -526,6 +538,28 @@ class TestTrifectaCompletionByTier(GateTestBase):
         self.run_call(self.cfg(), "oD", "Bash", {"command": "ls"})  # plain review ASK
         log = (self.audit_dir / "audit.jsonl").read_text()
         self.assertNotIn("trifecta_warning", log)
+
+
+class TestOwnerTuningDoesNotFailTheSelfTest(GateTestBase):
+    """`make trust-check` runs this suite on a live instance, beside the owner's
+    gitignored policy.local.toml. A legitimate promotion there must not fail it."""
+
+    def test_shipped_defaults_ignore_a_local_promotion(self):
+        live = self.root / "live-config"
+        shutil.copytree(DEFAULT_CONFIG_DIR, live, ignore=OWNER_OVERRIDES)
+        (live / "policy.local.toml").write_text(
+            '[classes_of]\n"mcp__claude_ai_Google_Calendar__list_events" = "calendar_read"\n\n'
+            '[classes]\ncalendar_read = "auto"\n'
+        )
+        self.set_provenance({"kind": "owner"})
+        with (
+            mock.patch(f"{__name__}.DEFAULT_CONFIG_DIR", live),
+            mock.patch("trust.config_loader.DEFAULT_CONFIG_DIR", live),
+        ):
+            shipped = self.run_call(self.cfg(), "t", "mcp__claude_ai_Google_Calendar__list_events")
+        tuned = self.run_call(self.cfg(live), "t2", "mcp__claude_ai_Google_Calendar__list_events")
+        self.assertEqual(shipped.decision, Decision.ASK)
+        self.assertEqual(tuned.decision, Decision.ALLOW)
 
 
 if __name__ == "__main__":
