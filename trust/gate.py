@@ -198,6 +198,7 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
         cfg.always_gate,
         cfg.known_recipients,
         has_external_send=Leg.EXTERNAL_SEND in this_legs,
+        recipient_modes=classify.rule_values(tool_name, cfg.legs, "recipients"),
     )
     if gated:
         return finish(GateResult(Decision.ASK, reason, tier=tier, legs=acc, action_class=ac))

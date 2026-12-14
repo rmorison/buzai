@@ -13,42 +13,89 @@ def known_recipients(config: dict) -> set[str]:
     return set(config.get("recipients", []) or [])
 
 
+def _walk(value, parts):
+    """Values at a recipient path below `value`: `a.b` steps into tables, `a[]` into
+    every item of a list. A list or string at the end of the path yields its strings."""
+    if not parts:
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, (list, tuple)):
+            for v in value:
+                if isinstance(v, (str, int, float)):
+                    yield str(v)
+        return
+    head, rest = parts[0], parts[1:]
+    each = head.endswith("[]")
+    key = head[:-2] if each else head
+    if not isinstance(value, dict):
+        return
+    child = value.get(key)
+    if each:
+        if isinstance(child, (list, tuple)):
+            for item in child:
+                yield from _walk(item, rest)
+    else:
+        yield from _walk(child, rest)
+
+
 def _extract_recipients(tool_input: dict, fields) -> list[str]:
+    """Recipients named in `tool_input` at any of `fields`. A field is a key (`to`) or a
+    path into nested input (`attendees[].email`, `recipients[].email_address`)."""
     out = []
     for field in fields:
-        val = tool_input.get(field)
-        if isinstance(val, str):
-            out.append(val)
-        elif isinstance(val, (list, tuple)):
-            out.extend(str(v) for v in val)
+        out.extend(_walk(tool_input, [p for p in str(field).split(".") if p]))
     return out
 
 
+# connector-legs `recipients` marker on a rule: how the tool names who it reaches.
+#   "fields"    — in recipient_fields; a call that names nobody asks (it can't be checked)
+#   "free_text" — inside free text (an SMTP command line, @mentions in a comment): asks
+#   "none"      — nowhere in the input (reminders to existing signers, a public upload
+#                 link): asks
+UNCHECKABLE = {"free_text", "none"}
+
+
 def is_always_gated(
-    action_class_name, tool_name, tool_input, ag_config, kr_config, has_external_send=False
+    action_class_name,
+    tool_name,
+    tool_input,
+    ag_config,
+    kr_config,
+    has_external_send=False,
+    recipient_modes=(),
 ):
     """Return (gated: bool, reason: str|None).
 
-    The new-recipient check fires when the action class is recipient-gated OR the
-    call carries the external-send leg — so a send tool with no classes_of mapping
-    still can't reach a new recipient without approval.
+    The new-recipient check fires when the action class is recipient-gated, the tool
+    carries a `recipients` marker, or the call carries the external-send leg — so a send
+    tool with no classes_of mapping still can't reach a new recipient without approval.
     """
     listed = set(ag_config.get("classes", []) or [])
     if action_class_name in listed:
         return True, f"always-gate: action class '{action_class_name}' requires approval"
 
+    modes = set(recipient_modes or ())
+    uncheckable = modes & UNCHECKABLE
+    if uncheckable:
+        where = "in free text" if "free_text" in uncheckable else "not in the request"
+        return True, (
+            f"always-gate: '{tool_name}' reaches people the gate can't check "
+            f"(recipients {where}) and requires approval"
+        )
+
     send_classes = set(ag_config.get("recipient_gated_classes", []) or [])
-    if action_class_name in send_classes or has_external_send:
+    recipient_send = action_class_name in send_classes or "fields" in modes
+    if recipient_send or has_external_send:
         fields = ag_config.get("recipient_fields", ["to", "recipient", "recipients"])
         known = known_recipients(kr_config)
         recipients = _extract_recipients(tool_input or {}, fields)
         for recip in recipients:
             if recip not in known:
                 return True, f"always-gate: send to new recipient '{recip}' requires approval"
-        # A recipient-gated send that names no recipient still goes to someone the gate
-        # can't see: a saved draft sent by id, or a reply to the original sender. It
-        # can't be checked against the known list, so it asks.
-        if not recipients and action_class_name in send_classes:
+        # A recipient send that names no recipient still goes to someone the gate can't
+        # see: a saved draft sent by id, or a reply to the original sender. It can't be
+        # checked against the known list, so it asks.
+        if not recipients and recipient_send:
             return True, (
                 f"always-gate: '{action_class_name}' with no visible recipient "
                 "(a saved draft or a reply) requires approval"

@@ -15,6 +15,11 @@
 # move-into-shared op, not just the obvious ones.
 #
 # legs: any of "private_read", "untrusted_content", "external_send"
+# recipients (optional, on a send rule): how the tool names who it reaches —
+#   "fields"    in always-gate.toml's recipient_fields; a call naming nobody asks
+#   "free_text" inside free text (SMTP command lines, @mentions): always asks
+#   "none"      not in the request at all (reminders to existing signers, a public
+#               upload link, an access request to a file's owner): always asks
 # ingests_untrusted = true marks calls that pull in external/inbound content
 #   (an inbox read, a web fetch) and so raise the untrusted-content leg.
 
@@ -137,6 +142,7 @@ legs = ["external_send"]
 [[rule]]
 match = "mcp__claude_ai_Google_Drive__request_access"
 legs = ["external_send"]
+recipients = "none"
 
 # Todoist — reads are private and ingest untrusted content: shared projects carry
 # collaborator-supplied task titles, comments, and assignments (untrusted inbound),
@@ -283,6 +289,7 @@ legs = ["external_send"]
 [[rule]]
 match = "mcp__claude_ai_DropboxMCP__create_file_request"
 legs = ["external_send"]
+recipients = "none"
 
 [[rule]]
 match = "mcp__claude_ai_DropboxMCP__create_shared_link"
@@ -317,18 +324,22 @@ legs = ["external_send"]
 [[rule]]
 match = "mcp__claude_ai_DropboxMCP__paper_comment"
 legs = ["external_send"]
+recipients = "free_text"
 
 [[rule]]
 match = "mcp__claude_ai_DropboxMCP__sign_create_signature_request_draft"
 legs = ["external_send"]
+recipients = "fields"
 
 [[rule]]
 match = "mcp__claude_ai_DropboxMCP__sign_send_signature_request_reminders"
 legs = ["external_send"]
+recipients = "none"
 
 [[rule]]
 match = "mcp__claude_ai_DropboxMCP__sign_cancel_signature_request"
 legs = ["external_send"]
+recipients = "none"
 
 [[rule]]
 match = "mcp__claude_ai_DropboxMCP__transform_file"
@@ -380,6 +391,7 @@ legs = ["external_send"]
 [[rule]]
 match = "mcp__claude_ai_Dropbox__create_file_request"
 legs = ["external_send"]
+recipients = "none"
 
 [[rule]]
 match = "mcp__claude_ai_Dropbox__create_shared_link"
@@ -424,18 +436,22 @@ legs = ["external_send"]
 [[rule]]
 match = "mcp__claude_ai_Dropbox__paper_comment"
 legs = ["external_send"]
+recipients = "free_text"
 
 [[rule]]
 match = "mcp__claude_ai_Dropbox__sign_create_signature_request_draft"
 legs = ["external_send"]
+recipients = "fields"
 
 [[rule]]
 match = "mcp__claude_ai_Dropbox__sign_send_signature_request_reminders"
 legs = ["external_send"]
+recipients = "none"
 
 [[rule]]
 match = "mcp__claude_ai_Dropbox__sign_cancel_signature_request"
 legs = ["external_send"]
+recipients = "none"
 
 # Xero — every tool in the managed connector is read-only (get_*/show_*): financial
 # reports, invoices, contacts. Reads are private AND ingest untrusted content —
