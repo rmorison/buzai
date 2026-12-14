@@ -34,7 +34,7 @@ UNIT    := $(SYSTEMD_USER)/claude-remote.service
         trust-classify trust-promote trust-demote trust-levels trust-review hub-init \
         hub-remote-check hub-push hub-review liveness audit doctor smoke env-url auth \
         prime-consent service-install service-start service-stop service-restart \
-        service-status lint dev
+        service-status update lint dev
 
 help: ## Show this help
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) \
@@ -162,6 +162,9 @@ service-restart: ## Restart the service (the standard bounce)
 
 service-status: ## Show service status
 	systemctl --user status claude-remote --no-pager
+
+update: ## Pull the latest main, run the tests, refresh the hooks, restart the service
+	bash scripts/update.sh
 
 # --- health / operate ---------------------------------------------------------
 
