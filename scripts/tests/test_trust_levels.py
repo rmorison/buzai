@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 from scripts.tests.test_trust_promote import OK, shipped_config
-from scripts.trust_levels import PRESETS, change_for, connectors, run
+from scripts.trust_levels import PRESETS, change_for, connectors, run, summary
 from scripts.trust_promote import Configs, always_gate_problems, looks_like_a_change, write_change
 from trust.gate import GateConfig, gate
 from trust.model import Decision
@@ -90,6 +90,16 @@ class TestConnectors(LevelsTest):
     def test_a_gmail_send_is_in_no_level(self):
         every = [t for c in connectors(self.cfg()) for t in c.reads + c.changes]
         self.assertNotIn("mcp__claude_ai_Gmail__send_message", every)
+
+    def test_gmail_sends_keep_their_recipient_gated_class(self):
+        # A level remapping them to gmail_send would drop the send_email gate on a send
+        # with no visible recipient (#55), so levels leave them alone and say where.
+        gmail = next(c for c in connectors(self.cfg()) if c.display == "Gmail")
+        self.assertEqual(
+            sorted(gmail.own_class["send_email"]),
+            sorted(f"mcp__claude_ai_Gmail__{t}" for t in ("send_message", "reply", "forward")),
+        )
+        self.assertTrue(any("CLASS=send_email" in line for line in summary(gmail)))
 
 
 class TestLevelsNeverTouchTheAlwaysGate(LevelsTest):

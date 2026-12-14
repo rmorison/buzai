@@ -68,6 +68,9 @@ class Connector:
     changes: list[str] = field(default_factory=list)
     always_asks: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)  # read_tools whose name says "change"
+    # tools already in a class no level wrote (Gmail sends → send_email): a level must
+    # not remap them, or that class's own gate (a send with no visible recipient) is lost
+    own_class: dict[str, list[str]] = field(default_factory=dict)
 
     @property
     def read_class(self) -> str:
@@ -96,8 +99,11 @@ def connectors(cfg: Configs) -> list[Connector]:
             if r.get("match", "").startswith(prefix) and not r["match"].endswith("*")
         ]
         for tool in dict.fromkeys(names):
-            if cfg.class_of(tool) in cfg.always_gate:
+            cls = cfg.class_of(tool)
+            if cls in cfg.always_gate:
                 conn.always_asks.append(tool)
+            elif cls not in (tool, conn.read_class, conn.change_class):
+                conn.own_class.setdefault(cls, []).append(tool)
             elif cfg.is_send(tool):
                 conn.changes.append(tool)
             elif looks_like_a_change(tool):
@@ -144,6 +150,11 @@ def summary(conn: Connector) -> list[str]:
         lines.append(f"  changes others can see: {_short(conn.changes, conn.prefix)}")
     if conn.always_asks:
         lines.append(f"  always asks, at every level: {_short(conn.always_asks, conn.prefix)}")
+    for cls, tools in conn.own_class.items():
+        lines.append(
+            f"  not changed by any level, in the class '{cls}' "
+            f"(make trust-promote CLASS={cls}): {_short(tools, conn.prefix)}"
+        )
     if conn.skipped:
         lines.append(
             f"  not changed by any level (named like a change but classified as a read): "

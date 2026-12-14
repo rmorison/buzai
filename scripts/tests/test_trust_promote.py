@@ -234,9 +234,9 @@ class TestRefusals(ConfigTest):
         )
 
     def test_a_read_classified_tool_whose_name_says_it_changes_something(self):
-        # Gmail's wildcard rule classifies every Gmail tool as a read; send_message is not
+        # Gmail's wildcard rule classifies create_draft as a read; its name says otherwise
         self.assertRefused(
-            self.promote("gmail_read", "auto", ["mcp__claude_ai_Gmail__send_message"]),
+            self.promote("gmail_read", "auto", ["mcp__claude_ai_Gmail__create_draft"]),
             "changes something",
         )
 
