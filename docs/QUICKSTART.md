@@ -71,6 +71,10 @@ Open **[claude.ai/code](https://claude.ai/code)** or the **Claude mobile app →
 tab**, signed into the **same** account — your `buzai-assistant` session appears
 automatically. ([SETUP.md §7](SETUP.md))
 
+Then follow **[`GETTING-STARTED.md`](GETTING-STARTED.md)** — a ten-minute first session:
+answering the first approval prompt, reading your calendar, teaching it a fact, and
+reviewing what it recorded.
+
 ## 4. Verify it's really working
 
 ```bash

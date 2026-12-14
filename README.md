@@ -36,6 +36,9 @@ flow is plain `make` verbs you can run yourself.
 
 ## Then understand and try it
 
+- **[`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md)** — your first session once
+  setup says LIVE: what to type, what you should see, and how the approval prompt, the
+  knowledge base, and the review loop work.
 - **[`docs/SECURITY-MODEL.md`](docs/SECURITY-MODEL.md)** — how the trust gate protects
   you, in plain terms: the "lethal trifecta," trust tiers, the Rule of Two, and the audit
   log. Read this to understand *why* the assistant is safe to leave running.
