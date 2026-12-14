@@ -185,19 +185,9 @@ class TestPeerTurns(unittest.TestCase):
             },
             cfg,
         )
-        self.assertEqual(res.decision, Decision.ASK)  # new recipient asks first (#59)
-        cfg2 = GateConfig(cdir, state_dir=str(self.state), audit_dir=str(self.root / "audit"))
-        self.assertEqual(
-            gate(
-                {
-                    "session_id": "s1",
-                    "tool_name": "mcp__claude_ai_Google_Drive__create_file",
-                    "tool_input": {"title": "x"},
-                },
-                cfg2,
-            ).decision,
-            Decision.DENY,
-        )
+        # a new recipient would ask, but a non-owner trifecta is refused first (#59)
+        self.assertEqual(res.decision, Decision.DENY)
+        self.assertIn("three trifecta legs", res.reason)
 
     def test_garbage_on_stdin_means_owner(self):
         self.assertEqual(mark_turn.main(stream=io.StringIO("not json")), 0)
