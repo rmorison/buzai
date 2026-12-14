@@ -903,11 +903,27 @@ class TestUninstallAsksFirst(unittest.TestCase):
 
 class TestUninstallRefusesTheWrongAccount(unittest.TestCase):
     """A home removal cannot be undone, and BUZAI_USER is one typo from the owner's own
-    account. `id` is a stand-in reporting the account's uid and groups."""
+    account. `id` is a stand-in reporting the account's uid and groups; the home is a
+    scratch directory, marked as a buzai install unless a test says otherwise."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.home = Path(self._tmp.name)
+        (self.home / ".profile").write_text(
+            "\n# wire the per-user systemd bus for `systemctl --user`\n"
+            "export XDG_RUNTIME_DIR=/run/user/$(id -u)\n"
+        )
+
+    def tearDown(self):
+        self._tmp.cleanup()
 
     def refuses(self, uid: str, groups: str, **extra: str) -> subprocess.CompletedProcess:
         stub = f'id() {{ case "$1" in -u) echo {uid} ;; -nG) echo "{groups}" ;; esac; }}\n'
-        script = lifted("uninstall_refuses_account") + stub + "uninstall_refuses_account buzai\n"
+        script = (
+            lifted("uninstall_refuses_account")
+            + stub
+            + f'uninstall_refuses_account buzai "{self.home}"\n'
+        )
         return run_bash(script, {"PATH": "/usr/bin:/bin", **extra})
 
     def test_a_service_account_is_accepted(self):
@@ -916,6 +932,9 @@ class TestUninstallRefusesTheWrongAccount(unittest.TestCase):
     def test_root_is_refused(self):
         self.assertIn("is root", self.refuses("0", "root").stderr)
 
+    def test_a_system_account_is_refused(self):
+        self.assertIn("system account", self.refuses("998", "nogroup").stderr)
+
     def test_the_invoking_admin_is_refused(self):
         run = self.refuses("1000", "buzai", SUDO_USER="buzai")
         self.assertIn("running this uninstall", run.stderr)
@@ -923,6 +942,18 @@ class TestUninstallRefusesTheWrongAccount(unittest.TestCase):
     def test_an_admin_group_member_is_refused(self):
         run = self.refuses("1000", "buzai adm sudo")
         self.assertIn("admin group", run.stderr)
+
+    def test_an_account_buzai_never_set_up_is_refused(self):
+        (self.home / ".profile").write_text("export PATH=$HOME/bin:$PATH\n")
+        run = self.refuses("1002", "alice")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("no sign of a buzai install", run.stderr)
+
+    def test_a_checkout_or_unit_alone_marks_an_install(self):
+        (self.home / ".profile").write_text("")
+        (self.home / "buzai-assistant").mkdir()
+        (self.home / "buzai-assistant" / "install.sh").write_text("")
+        self.assertEqual(self.refuses("1001", "buzai").returncode, 0)
 
 
 class TestUninstallRunsInOrder(unittest.TestCase):

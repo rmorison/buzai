@@ -585,9 +585,12 @@ as_account() {
 # The things that make an account the wrong one to delete. Removing a home cannot be
 # undone, and BUZAI_USER is one typo away from the owner's own account.
 uninstall_refuses_account() {
-  local user="$1"
+  local user="$1" home="$2" f found=""
   if [ "$(id -u "$user")" -eq 0 ]; then
     fail "'$user' is root — refusing to remove it"
+  fi
+  if [ "$(id -u "$user")" -lt 1000 ]; then
+    fail "'$user' is a system account (uid below 1000), which a buzai service account never is — refusing to remove it"
   fi
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" = "$user" ]; then
     fail "'$user' is the account running this uninstall — refusing to remove it"
@@ -595,6 +598,17 @@ uninstall_refuses_account() {
   if id -nG "$user" | tr ' ' '\n' | grep -qxE 'sudo|wheel|admin|google-sudoers'; then
     fail "'$user' is in an admin group, which a buzai service account never is — refusing to remove it"
   fi
+  # BUZAI_USER is one typo from a person's account, and with BUZAI_UNINSTALL_YES=1 nothing
+  # else stands between the typo and their home. Remove only an account buzai set up: the
+  # bootstrap's login-file line (present even before setup), a checkout, or the unit.
+  for f in "$home/.config/systemd/user/claude-remote.service" \
+    "$home/buzai-assistant/install.sh" "$home/buzai/install.sh"; do
+    [ -e "$f" ] && found=1
+  done
+  for f in "$home/.bash_profile" "$home/.bash_login" "$home/.profile"; do
+    grep -qsF '# wire the per-user systemd bus for `systemctl --user`' "$f" && found=1
+  done
+  [ -n "$found" ] || fail "'$user' shows no sign of a buzai install (no bootstrap line in its login file, no checkout, no claude-remote unit) — refusing to remove it"
 }
 
 # Would removing the home lose hub work? Asked the way the project answers it: as the
@@ -769,9 +783,9 @@ uninstall_phase() {
     say "   no account named '$user' — nothing to remove"
     return 0
   fi
-  uninstall_refuses_account "$user"
   uid="$(id -u "$user")"
   home="$(getent passwd "$user" | cut -d: -f6)"
+  uninstall_refuses_account "$user" "$home"
 
   hub_unpushed_check "$user" "$home" || rc=$?
   hub_check_allows_removal "$user" "$rc"

@@ -185,22 +185,26 @@ It removes the `buzai` account and everything it holds: its home (the checkout i
 `~/buzai-assistant`, its Claude credentials, and the hub store if it lives there), its
 user service, and linger. In order, it:
 
-1. Checks the hub store. It finds the store the way the instance does (as the
+1. Checks that the account is one buzai set up: it refuses root, system accounts, the
+   account running the uninstall, members of admin groups, and any account without a
+   sign of a buzai install (the bootstrap's line in its login file, a checkout, or the
+   service unit). A mistyped `BUZAI_USER` therefore can't remove a person's account.
+2. Checks the hub store. It finds the store the way the instance does (as the
    account, through its checkout, with the unit's `BUZAI_HUBS_DIR`) and refuses if the
    store holds anything its remote does not: commits not pushed, files not committed,
    or no remote at all. It also refuses if it cannot check. Push first (as `buzai`:
    `make hub-push`), or set `BUZAI_UNINSTALL_DISCARD_HUBS=1` to discard that work. It
    never touches any remote.
-2. Asks you to confirm, naming what it will remove: type the account name. It reads
+3. Asks you to confirm, naming what it will remove: type the account name. It reads
    the answer from your terminal, so it works through `curl | sudo bash`. With no
    terminal it refuses; `BUZAI_UNINSTALL_YES=1` skips the question.
-3. Stops everything the account runs: disables linger, stops the service, ends the
+4. Stops everything the account runs: disables linger, stops the service, ends the
    account's login sessions, sends SIGTERM, and after 5 seconds SIGKILL to whatever is
    left (an open `sudo -u buzai -i` shell ignores SIGTERM). It then waits until no
    process of the account remains, and stops with an error, removing nothing, if that
    takes more than 10 seconds.
-4. Removes the account with `userdel -r`.
-5. Verifies that no account, group, home, linger file or runtime directory is left,
+5. Removes the account with `userdel -r`.
+6. Verifies that no account, group, home, linger file or runtime directory is left,
    and names anything that is.
 
 Remote Control environments the instance registered stay listed at
