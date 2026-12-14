@@ -562,6 +562,80 @@ class TestTheDocsLeadWithTheLocalInstall(unittest.TestCase):
         self.assertNotIn("BUZAI_COPY_SSH_KEYS=0", HOST_BOOTSTRAP.read_text())
 
 
+def fail_function() -> str:
+    """install.sh's one-line `fail()`, cut the same way as `say_function`."""
+    match = re.search(r"^fail\(\) +\{.*\}$", INSTALL_SH.read_text(), re.MULTILINE)
+    if match is None:
+        raise AssertionError("install.sh defines no fail()")
+    return match.group(0) + "\n"
+
+
+class TestSetupRunsTheTestSuiteQuietly(unittest.TestCase):
+    """Issue #47. Setup's step 5 ran `make test` with its full output, and several tests
+    print FAIL and boom on purpose. Both suites ended OK, but an owner reading the setup
+    transcript saw FAIL and concluded the install was broken. Setup now prints one line
+    when the suite passes and everything when it does not. The suite is a stub here: a
+    shell function standing in for `make test`, handed to the runner as its command."""
+
+    PASSING = (
+        "suite() {\n"
+        "  echo 'trust-check FAIL: gate self-test failed:' >&2; echo boom >&2\n"
+        "  printf 'Ran 98 tests in 0.1s\\n\\nOK\\n'\n"
+        "  echo 'Traceback (most recent call last):' >&2\n"
+        "  printf 'Ran 911 tests in 23.4s\\n\\nOK\\n'\n"
+        "}\n"
+    )
+    FAILING = (
+        "suite() {\n"
+        "  printf 'Ran 98 tests in 0.1s\\n\\nOK\\n'\n"
+        "  echo 'FAIL: test_something (scripts.tests.test_x)' >&2\n"
+        "  echo 'AssertionError: 1 != 2' >&2\n"
+        "  return 2\n"
+        "}\n"
+    )
+
+    def run_step(self, suite: str) -> subprocess.CompletedProcess:
+        script = (
+            say_function()
+            + fail_function()
+            + shell_function("run_tests_quietly")
+            + suite
+            + "run_tests_quietly suite\necho after\n"
+        )
+        return subprocess.run(
+            ["bash", "-c", script],
+            check=False,
+            env={"PATH": "/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def test_a_passing_suite_prints_one_line_with_both_counts(self):
+        run = self.run_step(self.PASSING)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout, "   ok — 98 + 911 tests passed\nafter\n")
+        self.assertEqual(run.stderr, "")
+
+    def test_a_failing_suite_shows_everything_and_stops_setup(self):
+        run = self.run_step(self.FAILING)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("Ran 98 tests", run.stdout)
+        self.assertIn("FAIL: test_something", run.stdout)
+        self.assertIn("AssertionError: 1 != 2", run.stdout)
+        self.assertIn("setup stopped", run.stderr)
+        self.assertNotIn("after", run.stdout)
+
+    def test_step_five_uses_it_and_make_test_stays_verbose(self):
+        text = INSTALL_SH.read_text()
+        step = text[text.index('step "5/9') : text.index('step "6/9')]
+        self.assertIn("run_tests_quietly make test", step)
+        makefile = (REPO_ROOT / "Makefile").read_text()
+        recipe = makefile[makefile.index("\ntest:") : makefile.index("\ntrust-install:")]
+        self.assertNotIn(">/dev/null", recipe)
+        self.assertNotIn("-q", recipe)
+
+
 if __name__ == "__main__":
     unittest.main()
 
