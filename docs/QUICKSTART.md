@@ -55,9 +55,12 @@ off):
    (it's your own checkout), pick **"1. Claude account with subscription"**, open the
    printed URL in your browser, paste the code back, then leave with `/exit`.
    ([SETUP.md §3](SETUP.md))
-2. **Connectors** *(optional — skip freely)* — enable what you want at
-   [claude.ai/settings/connectors](https://claude.ai/settings/connectors), then
-   `make trust-check` classifies them against the gate. ([SETUP.md §4](SETUP.md))
+2. **Connectors**: sign in to the services you want the assistant to use (Gmail,
+   Calendar, Drive, Slack and so on) at
+   [claude.ai/settings/connectors](https://claude.ai/settings/connectors), then press
+   Enter. The common ones ship with trust-gate rules. Type `skip` to go on without them:
+   the assistant then can't read or act on your mail, calendar or files until you add
+   some. ([SETUP.md §4](SETUP.md))
    A little later setup offers a **trust level per connector** — press Enter to skip
    (everything asks first) or **y** to choose; `make trust-levels` changes it any time.
    ([TUNING.md](TUNING.md))
