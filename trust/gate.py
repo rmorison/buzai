@@ -7,7 +7,8 @@ Order of checks (HTD):
      when allowed, it still always asks — never runs on a Write/Edit promotion.
   4. Always-gate list (incl. new-recipient sends)? → ASK.
   5. All three legs accumulated? → DENY with a decompose-and-reapprove reason (R5).
-  6. Otherwise policy tier: review→ASK, notify→ALLOW(+notify), auto→ALLOW.
+  6. Otherwise policy tier: review→ASK, notify→ALLOW(+notify), auto→ALLOW. A Bash
+     command that would ASK but only prints a file is DENIED with a pointer to Read.
 Every path writes one redacted audit entry. Errors are the caller's (hook.py)
 job to map to DENY — see KTD5.
 """
@@ -16,7 +17,7 @@ from __future__ import annotations
 
 import re
 
-from . import audit, classify, legstate, policy, provenance, tiers
+from . import audit, bash_read, classify, legstate, policy, provenance, tiers
 from .always_gate import values_at, is_always_gated
 from .config_loader import load_config
 from .model import ALL_LEGS, Decision, GateResult, Leg, Tier
@@ -133,20 +134,22 @@ def _writes_trust_state(tool_name: str, tool_input: dict) -> bool:
     return False
 
 
-# A Bash command that is only a file read (`cat f`, `head -80 f | ...`, `sed -n 1,20p f`).
-# Used for a hint in the ASK reason, never to allow anything: the call still asks (#78).
-_PLAIN_READ = re.compile(
-    r"^\s*(?:cd\s+\S+\s*&&\s*)?(?:cat|head|tail|less|more|sed\s+-n)\b(?:\s+-[\w,]+(?:\s+\d+)?)*"
-    r"(?:\s+[\w,]+p)?\s+[~/.\w-][^\s;&|<>`$]*"
-    r"(?:\s*\|\s*(?:head|tail)(?:\s+-?\w+)*)?\s*$"
-)
+def _read_redirect(tool_name: str, tool_input: dict, cfg: GateConfig) -> str | None:
+    """The reason to refuse a Bash command that only prints one file, or None (#81).
 
-
-def _read_hint(tool_name: str, tool_input: dict) -> str:
-    cmd = tool_input.get("command") if tool_name == "Bash" else None
-    if isinstance(cmd, str) and _PLAIN_READ.match(cmd):
-        return " (to read a file, use the Read tool: it runs without asking)"
-    return ""
+    Claude sees the reason of a deny, never of an ask, so a deny is what gets the read
+    retried with the Read tool, which runs unasked. It can only refuse: a wrong match
+    never lets a command run."""
+    if tool_name != "Bash" or (cfg.policy.get("bash") or {}).get("redirect_reads") is not True:
+        return None
+    path = bash_read.plain_read(tool_input.get("command"))
+    if path is None:
+        return None
+    return (
+        f"not run: this only prints a file. Use the Read tool on {path} instead (offset and "
+        "limit select lines); it runs without asking the owner. This is a redirect, not a "
+        "refusal to read the file."
+    )
 
 
 def gate(event: dict, cfg: GateConfig) -> GateResult:
@@ -344,10 +347,13 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
                 action_class=ac,
             )
         )
+    redirect = _read_redirect(tool_name, tool_input, cfg)
+    if redirect:
+        return finish(GateResult(Decision.DENY, redirect, tier=tier, legs=acc, action_class=ac))
     return finish(
         GateResult(
             Decision.ASK,
-            f"policy:review for '{ac}' — approval required" + _read_hint(tool_name, tool_input),
+            f"policy:review for '{ac}' — approval required",
             tier=tier,
             legs=acc,
             action_class=ac,

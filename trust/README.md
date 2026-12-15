@@ -122,6 +122,12 @@ docs/CREDENTIAL-BROKER.md puts each one behind its own Unix user and a named MCP
 and the service preflight refuses passwordless sudo and lists credential files the service
 account can read.
 
+One Bash shape is refused rather than asked about: a command that only prints a file
+(`cat f`, `head -80 f`, `sed -n 1,40p f`). The refusal points at the Read tool, which
+runs unasked, and Claude retries with it: Claude Code shows Claude the reason for a deny,
+but shows the reason for an ask only to you. Set `redirect_reads = false` under `[bash]`
+in `policy.local.toml` to be asked instead.
+
 **Deferred (paired with multi-source provenance): protected-config edit authority.**
 Because local writes carry no legs by themselves, `can_edit_protected` now follows R8
 literally — owner tier *or* any task with no untrusted-content leg. In the
