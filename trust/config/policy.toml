@@ -60,3 +60,10 @@ ToolSearch = "auto"   # harness deferred-tool discovery; benign, frequent
 # connector-legs.toml. An UNMAPPED tool stays gated at `ask` regardless of any
 # promotion here — the gate won't run an unclassified tool silently. Map the tool
 # first (even to zero legs), then promote it.
+
+# Bash always asks, with one exception. It cannot loosen anything.
+[bash]
+# A command that only prints one file (cat f, head -80 f, sed -n 1,40p f) is refused with
+# a pointer to the Read tool, which runs unasked. Claude sees a refusal's reason and
+# retries; you see no prompt. false = ask about these like any other command.
+redirect_reads = true
