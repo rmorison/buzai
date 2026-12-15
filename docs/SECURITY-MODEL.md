@@ -108,7 +108,9 @@ Security you can trust is security that's clear about its edges:
 
 - **Bash is a deliberate blind spot.** A shell command can read, ingest, and exfiltrate all
   at once, and can't be meaningfully classified, so it isn't constrained by the gate (it
-  defaults to *ask*). Real containment for shell access is structural — the dedicated
+  defaults to *ask*). The exception is a short list of strictly read-only commands, which run
+  unasked on your own turns and can read any file the account can, as the Read tool
+  already does. Real containment for shell access is structural — the dedicated
   unprivileged user, network-egress limits, or disabling Bash in a sensitive setup — not the
   gate. Don't rely on the gate to stop a shell command.
 - **It's least-privilege *at call time*, not key custody.** The gate refuses unsafe

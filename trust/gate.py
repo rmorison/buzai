@@ -8,13 +8,15 @@ Order of checks (HTD):
   4. Always-gate list (incl. new-recipient sends)? → ASK.
   5. All three legs accumulated? → DENY with a decompose-and-reapprove reason (R5).
   6. Otherwise policy tier: review→ASK, notify→ALLOW(+notify), auto→ALLOW. A Bash
-     command that would ASK but only prints a file is DENIED with a pointer to Read.
+     command that would ASK but only prints a file is DENIED with a pointer to Read,
+     and one that is strictly read-only (bash_read.py) is ALLOWED on an owner turn.
 Every path writes one redacted audit entry. Errors are the caller's (hook.py)
 job to map to DENY — see KTD5.
 """
 
 from __future__ import annotations
 
+import os
 import re
 
 from . import audit, bash_read, classify, legstate, policy, provenance, tiers
@@ -152,6 +154,24 @@ def _read_redirect(tool_name: str, tool_input: dict, cfg: GateConfig) -> str | N
     )
 
 
+def _read_only_bash(event: dict, cfg: GateConfig, tier: Tier) -> str | None:
+    """What a strictly read-only Bash command does (`git show, head`), or None (#82).
+
+    Owner turns only. An unsandboxed or background run is more than a read."""
+    tool_input = event.get("tool_input") or {}
+    if (
+        event.get("tool_name") != "Bash"
+        or tier != Tier.OWNER
+        or (cfg.policy.get("bash") or {}).get("read_only") != policy.AUTO
+        or tool_input.get("run_in_background")
+        or tool_input.get("dangerouslyDisableSandbox")
+    ):
+        return None
+    return bash_read.read_only(
+        tool_input.get("command"), event.get("cwd"), cfg.workspace or os.getcwd()
+    )
+
+
 def gate(event: dict, cfg: GateConfig) -> GateResult:
     session_id = event.get("session_id", "")
     tool_name = event.get("tool_name", "")
@@ -160,6 +180,10 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
     prov = provenance.read_provenance(cfg.workspace)
     tier = tiers.resolve_tier(prov, cfg.tiers)
     this_legs = classify.classify(tool_name, tool_input, cfg.legs)
+    read_only = _read_only_bash(event, cfg, tier)
+    if read_only:
+        # The same leg the Read tool carries, so the trifecta still counts it.
+        this_legs = this_legs | {Leg.PRIVATE_READ}
     # Scope trifecta leg accumulation to the TURN, not the whole session: the
     # per-turn provenance writer stamps an incrementing turn_id, so a new turn gets
     # a fresh leg set and a prior turn's legs can't brick the current one. A missing
@@ -350,6 +374,16 @@ def gate(event: dict, cfg: GateConfig) -> GateResult:
     redirect = _read_redirect(tool_name, tool_input, cfg)
     if redirect:
         return finish(GateResult(Decision.DENY, redirect, tier=tier, legs=acc, action_class=ac))
+    if read_only:
+        return finish(
+            GateResult(
+                Decision.ALLOW,
+                f"read-only Bash ({read_only})",
+                tier=tier,
+                legs=acc,
+                action_class=ac,
+            )
+        )
     return finish(
         GateResult(
             Decision.ASK,

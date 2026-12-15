@@ -41,6 +41,22 @@ everything strict.
 At every level, the always-gate list still asks: deletes, share links, money, new
 recipients, granting access. A tool the presets don't classify keeps asking too.
 
+## Bash: what runs, what asks
+
+Every Bash command asks, except on your own turns when it only reads: `git show`, `git
+log`, `grep`, `sed -n 1,40p`, `head` and similar, joined by `;`, `&&` or `|`. A command
+that just prints one file is sent back to the assistant with "use the Read tool". Two
+settings in `trust/config/policy.local.toml` turn these off:
+
+```toml
+[bash]
+read_only = "review"      # ask about read-only commands too
+redirect_reads = false    # ask instead of pointing the assistant at Read
+```
+
+Details and limits: [`trust/README.md`](../trust/README.md), "Built-in tools & the Bash
+blind spot".
+
 ## Ask what could stop asking — `/trust-review`
 
 In a session, type **`/trust-review`**. The assistant reads the audit log and lists what

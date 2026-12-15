@@ -122,6 +122,18 @@ docs/CREDENTIAL-BROKER.md puts each one behind its own Unix user and a named MCP
 and the service preflight refuses passwordless sudo and lists credential files the service
 account can read.
 
+**Strictly read-only commands run unasked, on owner turns.** `trust/bash_read.py` accepts
+a small subset of shell: plain words and quotes joined by `;`, `&&` and `|`, where every
+command and every option is on a list (`git show`/`log`/`diff`/`grep`/`status`, `grep`,
+`sed -n …p`, `head`, `tail`, `cut`, `sort`, `ls`, `find` by name, and a few more). It does
+not judge arbitrary shell: whatever it doesn't fully recognize asks, including any
+redirect, `$(…)`, variable, glob or unlisted option. `/proc`, `/dev` and `/sys` ask, and git
+runs unasked only at the workspace root, because a repository's config can name programs
+for git to run. That makes this checkout's `.git/config` part of what you trust: don't
+promote `Write` or `Edit` to `auto` without weighing that. An allowed command carries the
+private-read leg, as Read does. Set `read_only = "review"` under `[bash]` in
+`policy.local.toml` to be asked about all of it.
+
 One Bash shape is refused rather than asked about: a command that only prints a file
 (`cat f`, `head -80 f`, `sed -n 1,40p f`). The refusal points at the Read tool, which
 runs unasked, and Claude retries with it: Claude Code shows Claude the reason for a deny,
