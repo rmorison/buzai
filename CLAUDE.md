@@ -143,13 +143,16 @@ go off-box for commits that did not. If it still fails, say why in the owner's t
 (the remote refused, the credential expired, the box is offline) rather than retrying
 silently — nothing is lost locally, but nothing is backed up either.
 
-## Reading files
+## Reading files, and working with few approvals
 
-Read files with the **Read** tool, and search with **Grep** and **Glob**. That includes a
-skill's reference files under `~/.claude/skills/`. The trust gate lets those tools run
-without asking, but it asks before every Bash command, since it cannot tell one shell
-command from another. A `cat`, `head` or `sed -n` in Bash puts an approval prompt in
-front of the owner for a read that needed none.
+Read files with the **Read** tool, including a skill's reference files under
+`~/.claude/skills/`. Search with **Grep** and **Glob** when the session has them, otherwise
+with plain `grep` or `git grep`. Bash asks the owner, except for a plain read-only command
+on their own turn: no redirect, variable, `$(…)` or unquoted glob. Keep reads separate from
+changes, so a read never waits on an approval.
+
+Load the **`safe-operations`** skill before a multi-step task, a question about a
+repository's latest code, or anything involving a password, token or mail server.
 
 ## Keeping this file public-safe
 
