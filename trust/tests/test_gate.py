@@ -285,14 +285,14 @@ class TestBuiltinTools(GateTestBase):
         # The blind-spot mapping (legs=[]) must keep Bash usable: ask, never the
         # all-three-legs deny that bricked the assistant before.
         self.set_provenance({"kind": "owner"})
-        res = self.run_call(self.cfg(), "tb2", "Bash", {"command": "ls -la"})
+        res = self.run_call(self.cfg(), "tb2", "Bash", {"command": "touch x"})
         self.assertEqual(res.decision, Decision.ASK)
         self.assertNotIn("three trifecta legs", res.reason)
 
     def test_bash_does_not_accumulate_legs(self):
         self.set_provenance({"kind": "owner"})
         cfg = self.cfg()
-        self.run_call(cfg, "tb3", "Bash", {"command": "echo hi"})
+        self.run_call(cfg, "tb3", "Bash", {"command": "touch x"})
         acc = legstate._load(legstate._state_path("tb3", str(self.state_dir)))
         self.assertEqual(acc, set())
 

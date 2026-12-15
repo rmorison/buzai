@@ -61,8 +61,13 @@ ToolSearch = "auto"   # harness deferred-tool discovery; benign, frequent
 # promotion here — the gate won't run an unclassified tool silently. Map the tool
 # first (even to zero legs), then promote it.
 
-# Bash always asks, with one exception. It cannot loosen anything.
+# Bash asks, with two exceptions. Neither is a promotion of Bash itself.
 [bash]
+# "auto": on your own turns, a command made only of listed read-only commands and options
+# (git show/log/diff/grep, grep, sed -n …p, head, cut, ls and a few more, joined by
+# ; && |) runs unasked. Anything the parser does not fully recognize still asks: a
+# redirect, $(…), a variable, a glob, an unlisted option. "review" = always ask.
+read_only = "auto"
 # A command that only prints one file (cat f, head -80 f, sed -n 1,40p f) is refused with
 # a pointer to the Read tool, which runs unasked. Claude sees a refusal's reason and
 # retries; you see no prompt. false = ask about these like any other command.
