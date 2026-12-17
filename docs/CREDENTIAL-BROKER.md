@@ -38,7 +38,44 @@ Jobs that run unattended, with no assistant in the loop, stay outside this patte
 backups, health alerts. Give each one its own narrow credential under its own user or
 unit, never the assistant's.
 
-## Setting one up
+## A mailbox over IMAP, read-only
+
+This one ships ready to install. The assistant gets three tools: list folders, search, and
+read a message. It can't send, delete, move or mark anything, or download attachments.
+
+1. **As an admin, from a checkout of this repo,** run the installer:
+   ```bash
+   sudo deploy/broker/install-imap.sh
+   ```
+   It asks for the mail server, port, login, folders and password, then creates the
+   `buzai-mail` account, installs the server and tests the login. The server needs TLS
+   (usually port 993) with a certificate that matches its name.
+2. **As the service account,** run the commands it prints: `claude mcp add …`, then
+   `make trust-classify SERVER=mail`, `make trust-levels` and `make service-restart`. In
+   `trust-classify`, all three tools are reads, and the content is written by other people.
+
+| What | Where | Who can read it |
+|---|---|---|
+| Password | `~buzai-mail/.secrets/imap-password` | `buzai-mail` and root |
+| Server, login, folders | `~buzai-mail/imap.json` | `buzai-mail` and root |
+| Log of every call, search terms included | `~buzai-mail/broker-audit.jsonl` | `buzai-mail` and root |
+| The assistant's ssh key, which can only start the broker | `~buzai/.ssh/mail_broker` | `buzai` and root |
+| The server's code | `/usr/local/lib/buzai-mail/` | everyone; only root can change it |
+
+- **Use an app password limited to IMAP**, if your mail server offers them. "Read-only"
+  is enforced by the broker. An ordinary mailbox password can usually send mail too.
+- **Start with `INBOX`.** Whatever folders you allow include password-reset and sign-in
+  mail that lands there.
+- **To change the password or folders, or to update the code,** run the installer again.
+- **To check it,** run this as an admin:
+  ```bash
+  sudo -u buzai-mail -H python3 -I /usr/local/lib/buzai-mail/imap_mcp.py --check
+  ```
+- **To remove it,** run `claude mcp remove --scope user mail` and `rm ~/.ssh/mail_broker*`
+  as the service account, then `sudo userdel -r buzai-mail` and
+  `sudo rm -r /usr/local/lib/buzai-mail` as an admin. `make uninstall` doesn't do this.
+
+## Setting up any other
 
 Run these as an admin on the host. The examples use a broker named `xero`.
 
@@ -64,11 +101,13 @@ Run these as an admin on the host. The examples use a broker named `xero`.
 4. **Let the assistant in through a forced command only.** As the service account,
    make a key for this broker:
    ```bash
+   sudo -u buzai install -d -m 700 ~buzai/.ssh
    sudo -u buzai ssh-keygen -t ed25519 -N '' -f ~buzai/.ssh/xero_broker -C xero-broker
    ```
    Then add its public half to the broker's `authorized_keys`, restricted to running the
    server:
    ```bash
+   sudo install -d -m 700 -o buzai-xero -g buzai-xero ~buzai-xero/.ssh
    echo "command=\"BROKER_ALLOW=... python3 ~/broker_mcp.py\",restrict $(sudo cat ~buzai/.ssh/xero_broker.pub)" \
      | sudo tee -a ~buzai-xero/.ssh/authorized_keys
    ```
@@ -78,7 +117,7 @@ Run these as an admin on the host. The examples use a broker named `xero`.
 5. **Register it with Claude Code**, as the service account:
    ```bash
    claude mcp add --scope user xero -- ssh -i ~/.ssh/xero_broker -o IdentitiesOnly=yes \
-     -o BatchMode=yes buzai-xero@localhost
+     -o BatchMode=yes -o StrictHostKeyChecking=accept-new buzai-xero@localhost
    ```
 6. **Classify its tools** for the gate, then pick a level:
    ```bash
@@ -104,6 +143,9 @@ user only.
 - **Root.** Anyone with root on the host, including an account with passwordless sudo,
   can read every broker's credential. That's why the preflight refuses sudo for the
   service account.
+- **The broker's own tools.** The service account holds the ssh key, so a Bash command
+  could call the broker directly, past the tool classification. Bash running `ssh` asks
+  first, and it could do only what the broker's tools do.
 - **Side effects outside a tool call.** A git hook that publishes on commit, or a timer
   that sends mail, acts without the gate seeing it. Keep those out of the assistant's
   account, or keep them to fixed targets with no untrusted input.

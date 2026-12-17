@@ -70,7 +70,8 @@ with a separate Unix user, behind a small MCP server: a credential broker.
    installing the credential need `sudo`, so those steps are theirs to run.
 2. Recommend the narrowest credential: read-only if the task only reads, one mailbox or
    one scope.
-3. Prefer separate tools for reading and sending, with recipients in a named field, so the
+3. Reading an IMAP mailbox has a ready-made broker, `deploy/broker/install-imap.sh`. For
+   anything else, prefer separate tools for reading and sending, with recipients in a named field, so the
    gate can check them. Avoid a tool that takes raw IMAP or SMTP commands.
 4. Once the server is registered, the owner runs `make trust-classify SERVER=<name>` and
    then `make trust-levels` in their own terminal.

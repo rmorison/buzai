@@ -130,6 +130,10 @@ def _call(params: dict) -> dict:
     except (Refusal, TypeError, OSError) as e:
         _audit({"tool": name, "args": args, "ok": False, "error": str(e)})
         return {"content": [{"type": "text", "text": str(e)}], "isError": True}
+    except Exception as e:  # noqa: BLE001 - one bad input must not end the session
+        error = f"internal error ({type(e).__name__})"
+        _audit({"tool": name, "args": args, "ok": False, "error": error})
+        return {"content": [{"type": "text", "text": error}], "isError": True}
 
 
 def handle(msg: dict) -> dict | None:
